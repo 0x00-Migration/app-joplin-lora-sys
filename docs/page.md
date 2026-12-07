@@ -97,16 +97,36 @@ the real tag id from `GET /api/tags`.
 
 ## Export
 
-Export posts to `POST /api/export` with `{ format: 'jex', notebookId }`. The response
-names the archive. The page then tries `GET /api/export/:file` to download it. The
-current `server.ts` does not implement that download route, so the page reports
-"Export saved as … The download is not available." instead of pretending to download.
-The export request itself succeeds.
+Export posts to `POST /api/export` with `{ format: 'jex', notebookId }`, then downloads the
+archive from `GET /api/export/:file` and saves it.
 
 ## Tests and evidence
 
 End-to-end tests use `acdev test` and run against the real backend and engine on
-Linux x64.
+Linux x64. They use semantic locators (`getByRole`, `getByText`, `getByLabel`), never
+CSS ids or coordinates.
+
+```sh
+acdev test e2e --timeout 90000
+```
+
+Last run on `acam-lab` (2026-12-07), merged branch `feat/joplin-bootstrap`:
+
+```text
+e2e/screenshots.e2e.ts
+(pass) captures light and dark screenshots of the empty and populated states [17140.95ms]
+
+e2e/page.e2e.ts
+(pass) creates a notebook and note, autosaves, searches, tags, and completes a to-do [18860.92ms]
+(pass) renames a notebook, exports it, and deletes the note and notebook [13956.33ms]
+(pass) attaches a file through the attach button [9176.05ms]
+(pass) shows the engine error state and recovers after the backend answers again [13233.86ms]
+
+5 tests in 2 files: 5 passed, 0 failed
+```
+
+`--vm` cannot run these files: they set the window size and `localStorage` through
+`test.use`, which a real guest window does not allow.
 
 | File | Covers |
 | --- | --- |
@@ -120,11 +140,9 @@ through the visible control, so the switch is exercised.
 Screenshots are written to `/tmp/joplin-page-evidence/` (`empty-light.png`,
 `empty-dark.png`, `populated-light.png`, `populated-dark.png`). They are not committed.
 
-## Known backend gaps
+## Backend integration
 
-- `GET /api/export/:file` is documented in `docs/architecture.md` but missing from
-  `server.ts`. The page handles the missing route honestly (see Export).
-- The base branch `engine/host.cjs` fails on `joplin.registry.db()` being undefined,
-  which breaks stats, note listing, and search. The page work was validated against
-  the host fix on `feat/engine-host`; the engine defect is owned by the engine
-  worktree, not the page.
+The page uses the routes in `docs/architecture.md`. The export download route and the
+engine host registry fix landed after the page branch; the end-to-end suite runs against
+both. Search excerpts come from the engine's search results; the note list shows title,
+notebook and timestamps.
