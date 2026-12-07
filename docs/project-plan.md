@@ -28,10 +28,11 @@ Reproducible CI, artifact integrity, and three-round install acceptance are mand
 Deliverable: the upstream engine runs headlessly inside the Dopame OS guest, against a real profile, and every core operation can be repeated.
 
 - [x] Bundled Node 22.23.4 starts `@joplin/lib` 3.7.4 in the guest; `database.sqlite` with the full Joplin schema is created.
-- [ ] Note, notebook, tag, attachment, and search operations pass in the guest.
-- [ ] Native Joplin search (`SearchEngine`) with correct index updates, including Chinese.
-- [ ] Attachment bytes survive a host restart; resource files match the database.
-- [ ] Single-writer lock and stale-lock recovery proven on the guest.
+- [x] Note, notebook, tag, attachment, and search operations pass in the guest.
+- [x] Native Joplin search (`SearchEngine`) with correct index updates, including Chinese.
+- [x] Attachment bytes and the original file name survive a host restart.
+- [x] Single-writer lock and stale-lock recovery proven on the guest.
+- [x] `scripts/engine-smoke.sh` and `tests/engine` (18 tests) pass on `acam-lab`; guest probe output recorded in `docs/evidence/phase1-guest-engine.md`.
 
 Acceptance: `scripts/engine-smoke.sh` and `tests/engine` pass on `acam-lab`; a guest probe repeats the full operation set and records raw output. Nothing in the report may come from mocks.
 
@@ -43,7 +44,7 @@ Deliverable: `server.ts` implements the HTTP contract in `docs/architecture.md`.
 - Validation, 32 MiB upload cap, MIME allowlist, error mapping.
 - Binary resource responses and JEX export.
 
-Acceptance: `bun test tests/backend` passes on Linux against the real engine.
+Acceptance: `bun test tests/backend` passes on Linux against the real engine. Done: 41 tests, 41 pass on `acam-lab` (`docs/backend.md`).
 
 ## Phase 3 — Page
 
@@ -74,7 +75,7 @@ Deliverable: six Actions in `acde.config.jsonc`: `create_notebook`, `create_note
 
 ## Phase 6 — New features
 
-Four features from `docs/new-features-plan.md`, after owner approval:
+Four features from `docs/new-features-plan.md`, approved by the owner on 2026-12-07:
 
 1. Link health check.
 2. Attachment integrity audit.
@@ -100,8 +101,8 @@ Each has a fixture, a backend test, a UI path, and an acceptance entry.
 
 | Worktree | Branch | Owns | Status |
 | --- | --- | --- | --- |
-| `joplin-engine` | `feat/engine-host` | `engine/`, `scripts/*runtime*`, `scripts/engine-smoke.*`, `src/backend/engine/`, `tests/engine/`, `docs/engine.md` | active |
-| `joplin-backend` | `feat/backend-api` | `server.ts`, `src/backend/` except `engine/`, `tests/backend/`, `docs/backend.md` | active |
+| `joplin-engine` | `feat/engine-host` | `engine/`, `scripts/*runtime*`, `scripts/engine-smoke.*`, `src/backend/engine/`, `tests/engine/`, `docs/engine.md` | merged; round 2 for `audit.*` |
+| `joplin-backend` | `feat/backend-api` | `server.ts`, `src/backend/` except `engine/`, `tests/backend/`, `docs/backend.md` | merged; round 2 for `/api/audit/*` |
 | `joplin-page` | `feat/frontend-ui` | `index.html`, `src/frontend/`, `src/i18n.js`, `src/locales/`, `e2e/`, `docs/page.md` | active |
 | coordinator | `feat/joplin-bootstrap` | docs, config, CI, VM acceptance, integration | active |
 

@@ -47,17 +47,40 @@ notes=0
 database.sqlite = 442368 bytes
 ```
 
-## Defects found
+## Second run — merged engine (`adb8ca1`)
 
-- `stats` returns `EIO: Cannot read properties of undefined (reading 'db')`. The engine host must
-  answer this operation without crashing.
-- The probe killed the host after the error, so `.app-engine.lock` stayed in the profile. The next
-  start must recover a stale lock whose process is gone.
-- The smoke test on `feat/joplin-bootstrap` stops answering after `resources.add` and then waits
-  forever for the child process. This is a host defect plus a smoke-script defect; both are assigned
-  to the engine worktree.
+The package was rebuilt from the merged `feat/joplin-bootstrap` and installed over the previous one.
+The same guest, the same `tester` user, a fresh profile at `/home/tester/.local/share/acde/apps/joplin-full`.
+Probe: `/tmp/guest-engine-probe2.mjs`.
+
+```text
+init                        ok   1471 ms   appVersion 3.7.1
+notebooks.create            ok     11 ms
+notes.create                ok     10 ms
+tags.add                    ok     27 ms
+notes.get (tag present)     ok      1 ms
+notes.create zh             ok      9 ms
+search "Guest"              ok    144 ms   total 1
+search "会议"                ok    104 ms   total 1, correct id
+resources.add (png)         ok     31 ms   title pixel.png, size 70
+resources.file              ok     10 ms   file exists, 70 bytes
+notes.get after resource    ok      4 ms   resources ["pixel.png"], body has :/
+export.jex                  ok          size 9728
+export.jex notebook         ok          size 9728
+stats                       ok          notebooks 1, notes 2, tags 1, resources 1
+restart init                ok    453 ms
+restart read                ok      4 ms   title, tag, resource title, notes 2 survive
+search "会议" after restart  ok    152 ms   same id
+stale lock (pid 999999)     ok    443 ms   new lock pid written
+protocolErrors: []
+```
+
+The first run's defects are fixed: `stats` answers, the stale lock is taken over, attachments keep the
+client's file name, and the host survives the full cycle. Chinese search returns the right note through
+Joplin's own search engine.
 
 ## Not yet proven
 
-Full CRUD, tags, attachments, and export in the guest wait for the engine fixes above. Nothing in
-this document claims those operations work.
+- The page, the HTTP backend, and the Actions have not run inside the guest. Only the engine host has.
+- Deleting notebooks, notes, tags, and resources was not exercised in the guest.
+- No screenshot of the app window exists yet.
