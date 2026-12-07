@@ -13,6 +13,13 @@ export async function waitReady(app: AppWindow): Promise<void> {
   await expect(app.getByTestId('new-notebook')).toBeEnabled({ timeout: 60000 })
 }
 
+// The test host runs with a Chinese browser locale. Switch through the real
+// control so assertions use one language and the switch itself is exercised.
+export async function useEnglish(app: AppWindow): Promise<void> {
+  await app.getByTestId('language').selectOption('en')
+  await expect(app.getByRole('heading', { name: 'Notebooks' })).toBeVisible({ timeout: 20000 })
+}
+
 export async function createNotebook(app: AppWindow, name: string): Promise<void> {
   await app.getByTestId('new-notebook').click()
   await expect(app.getByTestId('dialog')).toBeVisible()

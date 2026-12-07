@@ -1,21 +1,25 @@
 import { mkdirSync } from 'node:fs'
 import { expect, test } from 'acdev/test'
-import { createNote, createNotebook, EVIDENCE_DIR, waitReady } from './helpers'
+import { createNote, createNotebook, EVIDENCE_DIR, useEnglish, waitReady } from './helpers'
 
 test(
   'captures light and dark screenshots of the empty and populated states',
-  { timeout: 240000 },
+  { timeout: 240000, localStorage: { 'joplin.locale': 'en' } },
   async ({ app, acde }) => {
     const page = app!
     mkdirSync(EVIDENCE_DIR, { recursive: true })
     await waitReady(page)
+    await useEnglish(page)
     await expect(page.getByTestId('notebooks-empty')).toBeVisible({ timeout: 30000 })
 
     await acde.emulate({ colorScheme: 'light' })
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(246, 246, 244)')
     await page.screenshot({ path: `${EVIDENCE_DIR}/empty-light.png` })
     await acde.emulate({ colorScheme: 'dark' })
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(23, 23, 22)')
     await page.screenshot({ path: `${EVIDENCE_DIR}/empty-dark.png` })
     await acde.emulate({ colorScheme: 'light' })
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(246, 246, 244)')
 
     await createNotebook(page, 'Research')
     await createNote(
@@ -35,8 +39,10 @@ test(
     await page.getByTestId('note-row').filter({ hasText: 'Field notes' }).click()
     await expect(page.getByTestId('note-title')).toHaveValue('Field notes', { timeout: 20000 })
 
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(246, 246, 244)')
     await page.screenshot({ path: `${EVIDENCE_DIR}/populated-light.png` })
     await acde.emulate({ colorScheme: 'dark' })
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(23, 23, 22)')
     await page.screenshot({ path: `${EVIDENCE_DIR}/populated-dark.png` })
   },
 )

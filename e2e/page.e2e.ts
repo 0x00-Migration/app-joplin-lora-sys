@@ -1,12 +1,13 @@
 import { expect, test } from 'acdev/test'
-import { createNote, createNotebook, waitReady, writePng } from './helpers'
+import { createNote, createNotebook, useEnglish, waitReady, writePng } from './helpers'
 
 test(
   'creates a notebook and note, autosaves, searches, tags, and completes a to-do',
-  { timeout: 180000 },
+  { timeout: 180000, localStorage: { 'joplin.locale': 'en' } },
   async ({ app }) => {
     const page = app!
     await waitReady(page)
+    await useEnglish(page)
     await createNotebook(page, 'Research')
     await createNote(page, 'Meeting notes', '# Agenda\n\n- budget\n- hiring')
 
@@ -15,6 +16,7 @@ test(
     // Reload to prove the autosave reached the engine, not just the DOM.
     await page.reload()
     await waitReady(page)
+    await useEnglish(page)
     await expect(page.getByTestId('note-title')).toHaveValue('Meeting notes', { timeout: 30000 })
     await expect(page.getByTestId('note-body')).toHaveValue('# Agenda\n\n- budget\n- hiring', {
       timeout: 30000,
@@ -50,10 +52,11 @@ test(
 
 test(
   'renames a notebook, exports it, and deletes the note and notebook',
-  { timeout: 180000 },
+  { timeout: 180000, localStorage: { 'joplin.locale': 'en' } },
   async ({ app }) => {
     const page = app!
     await waitReady(page)
+    await useEnglish(page)
     await createNotebook(page, 'Export test')
     await createNote(page, 'Export note', 'A note worth exporting.')
 
@@ -86,10 +89,11 @@ test(
 
 test(
   'attaches a file through the attach button',
-  { timeout: 120000 },
+  { timeout: 120000, localStorage: { 'joplin.locale': 'en' } },
   async ({ app, acde }) => {
     const page = app!
     await waitReady(page)
+    await useEnglish(page)
     await createNotebook(page, 'Attachments')
     await createNote(page, 'With a file', 'See the attached image.')
 
@@ -103,10 +107,11 @@ test(
 
 test(
   'shows the engine error state and recovers after the backend answers again',
-  { timeout: 180000 },
-  async ({ app }) => {
+  { timeout: 180000, localStorage: { 'joplin.locale': 'en' } },
+  async ({ app, acde }) => {
     const page = app!
     await waitReady(page)
+    await useEnglish(page)
 
     await page.route('/api/health', {
       json: { engine: { state: 'error', error: 'simulated failure' } },
@@ -120,7 +125,7 @@ test(
     await expect(page.getByTestId('notebooks-error')).toBeVisible({ timeout: 30000 })
     await expect(page.getByTestId('new-notebook')).toBeDisabled()
 
-    await page.unroute()
+    await acde.unroute()
     await page.reload()
     await expect(page.getByTestId('engine-banner')).toBeHidden({ timeout: 60000 })
     await expect(page.getByTestId('new-notebook')).toBeEnabled({ timeout: 60000 })
