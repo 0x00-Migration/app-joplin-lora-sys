@@ -1,5 +1,6 @@
 // Engine host contract tests. Run on Linux with:
-//   node --test tests/engine/
+//   node --test tests/engine/host.test.mjs
+// Node 22 rejects a directory argument to --test.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
