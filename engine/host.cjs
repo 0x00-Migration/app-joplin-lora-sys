@@ -321,25 +321,33 @@ async function searchNotes(query, notebookId, limit, offset) {
 
 	const total = rows.length
 	const page = rows.slice(offset, offset + limit)
-	const bodies = new Map()
+	// The FTS row carries a normalized (lowercased) title. Load the real note
+	// fields for the page so the response keeps the title the note table holds.
+	const notesById = new Map()
 	const ids = page.map((row) => row.id).filter(Boolean)
 	if (ids.length) {
 		const records = await Note.modelSelectAll(
-			`SELECT id, body FROM notes WHERE deleted_time = 0 AND id IN (${Note.escapeIdsForSql(ids)})`,
+			`SELECT id, title, parent_id, is_todo, todo_completed, user_updated_time, updated_time, body
+				FROM notes WHERE deleted_time = 0 AND id IN (${Note.escapeIdsForSql(ids)})`,
 		)
-		for (const record of records) bodies.set(record.id, record.body || '')
+		for (const record of records) notesById.set(record.id, record)
 	}
 
 	return {
-		items: page.map((row) => ({
-			id: row.id,
-			title: row.title || '',
-			notebookId: row.parent_id || '',
-			isTodo: !!row.is_todo,
-			todoCompleted: !!row.todo_completed,
-			updatedTime: row.user_updated_time || row.updated_time || 0,
-			excerpt: excerpt(bodies.get(row.id) || '', query),
-		})),
+		items: page.map((row) => {
+			const note = notesById.get(row.id)
+			return {
+				id: row.id,
+				title: (note ? note.title : row.title) || '',
+				notebookId: (note ? note.parent_id : row.parent_id) || '',
+				isTodo: !!(note ? note.is_todo : row.is_todo),
+				todoCompleted: !!(note ? note.todo_completed : row.todo_completed),
+				updatedTime: note
+					? note.user_updated_time || note.updated_time || 0
+					: row.user_updated_time || row.updated_time || 0,
+				excerpt: excerpt(note ? note.body || '' : '', query),
+			}
+		}),
 		total,
 	}
 }
