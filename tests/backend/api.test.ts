@@ -440,3 +440,159 @@ test('POST /api/notes/:id/resources maps an unknown note to 404', async () => {
 	expect(res.status).toBe(404)
 	expect(res.body.error.code).toBe('ENOENT')
 }, 60_000)
+
+// The audit routes are read-only, so their fixture is built entirely through
+// routes that already exist. It stays separate from the notes above because the
+// resource tests delete their resource.
+const BROKEN_NOTE_ID = '00000000000000000000000000000000'
+
+type AuditFixture = {
+	notebookId: string
+	linkNoteId: string
+	resourceId: string
+	duplicateIds: string[]
+}
+
+let auditFixture: AuditFixture | null = null
+
+async function ensureAuditFixture(): Promise<AuditFixture> {
+	if (auditFixture) return auditFixture
+
+	const notebook = await call('POST', '/api/notebooks', { json: { title: 'Audit' } })
+	const notebookId = notebook.body.data.id
+
+	const target = await call('POST', '/api/notes', {
+		json: { notebookId, title: 'Link target', body: 'target body' },
+	})
+	const targetId = target.body.data.id
+
+	// One valid internal link and one link to a note id that does not exist.
+	const linkNote = await call('POST', '/api/notes', {
+		json: {
+			notebookId,
+			title: 'Link source',
+			body: `[target](:/${targetId})\n\n[missing](:/${BROKEN_NOTE_ID})`,
+		},
+	})
+	const linkNoteId = linkNote.body.data.id
+
+	await call('POST', '/api/notes', { json: { notebookId, title: 'Plain note', body: 'plain body' } })
+	await call('POST', `/api/notes/${linkNoteId}/tags`, { json: { title: 'audit-tag' } })
+
+	const resource = await call('POST', `/api/notes/${linkNoteId}/resources`, {
+		body: ONE_PIXEL_PNG,
+		headers: { 'content-type': 'image/png', 'x-file-name': 'audit.png' },
+	})
+	const resourceId = resource.body.data.id
+
+	// Two notes with the same normalized title and body must form one group.
+	const duplicateBody = 'identical duplicate body'
+	const first = await call('POST', '/api/notes', {
+		json: { notebookId, title: 'Duplicate', body: duplicateBody },
+	})
+	const second = await call('POST', '/api/notes', {
+		json: { notebookId, title: 'Duplicate', body: duplicateBody },
+	})
+
+	auditFixture = {
+		notebookId,
+		linkNoteId,
+		resourceId,
+		duplicateIds: [first.body.data.id, second.body.data.id],
+	}
+	return auditFixture
+}
+
+function collectStrings(value: unknown, output: string[] = []): string[] {
+	if (typeof value === 'string') output.push(value)
+	else if (Array.isArray(value)) for (const item of value) collectStrings(item, output)
+	else if (value && typeof value === 'object') for (const item of Object.values(value)) collectStrings(item, output)
+	return output
+}
+
+function expectNoAbsolutePaths(data: unknown) {
+	for (const value of collectStrings(data)) {
+		expect(value).not.toContain('/home/')
+		expect(value).not.toContain('/Users/')
+		expect(value).not.toContain('.local/share')
+	}
+}
+
+test('GET /api/audit/links reports the broken internal link', async () => {
+	const fixture = await ensureAuditFixture()
+	const res = await call('GET', '/api/audit/links')
+	expect(res.status).toBe(200)
+	const data = res.body.data
+	expect(data).toEqual(
+		expect.objectContaining({
+			checkedNotes: expect.any(Number),
+			broken: expect.any(Array),
+			total: expect.any(Number),
+		}),
+	)
+	expect(data.checkedNotes).toBeGreaterThanOrEqual(1)
+	const forNote = data.broken.filter((entry: { noteId: string }) => entry.noteId === fixture.linkNoteId)
+	expect(forNote.length).toBeGreaterThanOrEqual(1)
+	expect(forNote[0]).toEqual(
+		expect.objectContaining({ noteId: fixture.linkNoteId, targetId: BROKEN_NOTE_ID }),
+	)
+	expectNoAbsolutePaths(data)
+}, 60_000)
+
+test('GET /api/audit/attachments reports resource integrity', async () => {
+	const fixture = await ensureAuditFixture()
+	const res = await call('GET', '/api/audit/attachments')
+	expect(res.status).toBe(200)
+	const data = res.body.data
+	expect(data).toEqual(
+		expect.objectContaining({
+			resources: expect.any(Number),
+			missing: expect.any(Number),
+			mismatched: expect.any(Number),
+			orphaned: expect.any(Number),
+			items: expect.any(Array),
+		}),
+	)
+	expect(data.resources).toBeGreaterThanOrEqual(1)
+	// The uploaded resource has its blob, so it is not a problem entry.
+	expect(data.items.some((item: { id: string }) => item.id === fixture.resourceId)).toBe(false)
+	expectNoAbsolutePaths(data)
+}, 60_000)
+
+test('GET /api/audit/tags counts tag usage', async () => {
+	await ensureAuditFixture()
+	const res = await call('GET', '/api/audit/tags')
+	expect(res.status).toBe(200)
+	const data = res.body.data
+	expect(data).toEqual(
+		expect.objectContaining({
+			tags: expect.any(Array),
+			untagged: expect.any(Number),
+			unused: expect.any(Number),
+		}),
+	)
+	const tag = data.tags.find((entry: { title: string }) => entry.title === 'audit-tag')
+	expect(tag).toEqual(expect.objectContaining({ title: 'audit-tag', noteCount: expect.any(Number) }))
+	expect(tag.noteCount).toBeGreaterThanOrEqual(1)
+	expectNoAbsolutePaths(data)
+}, 60_000)
+
+test('GET /api/audit/duplicates groups identical notes', async () => {
+	const fixture = await ensureAuditFixture()
+	const res = await call('GET', '/api/audit/duplicates')
+	expect(res.status).toBe(200)
+	const data = res.body.data
+	expect(data).toEqual(
+		expect.objectContaining({
+			groups: expect.any(Array),
+			duplicateNotes: expect.any(Number),
+			total: expect.any(Number),
+		}),
+	)
+	const group = data.groups.find((entry: { noteIds: string[] }) =>
+		fixture.duplicateIds.every((id) => entry.noteIds.includes(id)),
+	)
+	expect(group).toBeDefined()
+	expect(group.noteIds).toEqual(expect.arrayContaining(fixture.duplicateIds))
+	expectNoAbsolutePaths(data)
+}, 60_000)
