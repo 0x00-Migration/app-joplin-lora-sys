@@ -98,7 +98,8 @@ export async function uploadBytes(noteId, bytes, fileName, mime, { timeout = 0 }
       method: 'POST',
       headers: {
         'content-type': mime || 'application/octet-stream',
-        'x-file-name': fileName,
+        // Headers carry Latin-1; percent-encoding keeps non-ASCII names intact.
+        'x-file-name': encodeURIComponent(fileName),
       },
       body: bytes,
     },

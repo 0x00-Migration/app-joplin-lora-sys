@@ -403,6 +403,28 @@ test('POST /api/notes/:id/resources stores the bytes', async () => {
 	resourceId = res.body.data.id
 }, 60_000)
 
+test('POST /api/notes/:id/resources keeps a UTF-8 file name', async () => {
+	const name = '中文图片测试.png'
+	const res = await call('POST', `/api/notes/${noteId}/resources`, {
+		body: ONE_PIXEL_PNG,
+		headers: { 'content-type': 'image/png', 'x-file-name': encodeURIComponent(name) },
+	})
+	expect(res.status).toBe(200)
+	expect(res.body.data.title).toBe(name)
+	const note = await call('GET', `/api/notes/${noteId}`)
+	const stored = note.body.data.resources.find((item: { id: string }) => item.id === res.body.data.id)
+	expect(stored.title).toBe(name)
+}, 60_000)
+
+test('POST /api/notes/:id/resources rejects a name that is not percent-encoded', async () => {
+	const res = await call('POST', `/api/notes/${noteId}/resources`, {
+		body: ONE_PIXEL_PNG,
+		headers: { 'content-type': 'image/png', 'x-file-name': '%E4%B8' },
+	})
+	expect(res.status).toBe(400)
+	expect(res.body.error.code).toBe('EINVAL')
+})
+
 test('GET /api/notes/:id lists the resource without its absolute path', async () => {
 	const res = await call('GET', `/api/notes/${noteId}`)
 	expect(res.status).toBe(200)

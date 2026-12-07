@@ -134,10 +134,23 @@ async function removeTag({ params }) {
 	return engine.call('tags.remove', { noteId: params.id, tagId: params.tagId })
 }
 
+// HTTP headers are decoded as Latin-1, so the page percent-encodes the name.
+// Decode it back to the UTF-8 string before it reaches the engine.
+function fileNameHeader(value) {
+	const raw = str(value, 'x-file-name', { required: true })
+	let decoded
+	try {
+		decoded = decodeURIComponent(raw)
+	} catch {
+		throw new HttpError(400, 'EINVAL', 'x-file-name must be percent-encoded')
+	}
+	return basename(str(decoded, 'x-file-name', { required: true, max: MAX_FILE_NAME }))
+}
+
 async function addResource({ request, params }) {
 	const mime = normalizeMime(request.headers.get('content-type'))
 	assertAllowedMime(mime)
-	const fileName = basename(str(request.headers.get('x-file-name'), 'x-file-name', { required: true, max: MAX_FILE_NAME }))
+	const fileName = fileNameHeader(request.headers.get('x-file-name'))
 	if (!fileName) throw new HttpError(400, 'EINVAL', 'x-file-name must not be empty')
 	const bytes = await readCappedBytes(request, MAX_UPLOAD, 'File')
 	const result = await engine.call('resources.add', {

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Uploads keep UTF-8 file names: the page percent-encodes `x-file-name` and the
+  backend decodes it, so a Chinese name no longer becomes mojibake.
+- `notebooks.create` returns `ECONFLICT` when a live notebook with the same
+  title exists under the same parent, as the action description promised.
+
 ## 1.0.0 — 2026-12-07
 
 - Headless `@joplin/lib` 3.7.4 host over NDJSON with a real Joplin profile,

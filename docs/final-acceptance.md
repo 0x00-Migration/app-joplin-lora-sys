@@ -6,8 +6,10 @@ comes from judge review.
 Delivery state: `v1.0.0` released and frozen. PR #1 merged as `3e33f58`, tagged
 `v1.0.0`, and the `Release` workflow published the package. The released asset
 was installed in three regression rounds, then once on an empty app-data
-directory with two full core-feature passes. This documentation audit changes
-no code, no tag, and no Release.
+directory with two full core-feature passes. The documentation audit changed no
+code, no tag, and no Release. A later fix for the two defects found by the
+availability tests landed on `main`; it does not change the `v1.0.0` Tag or
+Release, and it ships with the next build.
 
 ## Score map
 
@@ -40,6 +42,10 @@ no code, no tag, and no Release.
 - Guest semantics: `4 pass, 0 fail`, twice (`docs/evidence/semantic-e2e-guest.md`).
 - Engine smoke: `scripts/engine-smoke.sh` green in the same CI runs.
 
+`main` after the two fixes carries more tests: engine `27 pass, 0 fail` and
+backend `47 pass, 0 fail` (both on `acam-lab`, 2026-12-07). The numbers above
+belong to the delivered `v1.0.0` package.
+
 ## What is not proven
 
 The 2026-12-07 supplement in `docs/core-acceptance.md` tests the paths below
@@ -61,11 +67,11 @@ marked as such.
 - Drag-in: `acdev drop` reports `dropped 1 file`, but the page receives no drop
   event, even with the file present in the guest. The acdev 1.2.3 drag path
   remains unverified.
-- Chinese file names: the upload header carries the name as raw UTF-8,
-  `request.headers.get` decodes it as Latin-1, and the title is stored
-  double-encoded. This is an application defect in the delivered package
-  (`src/frontend/api.js:101`, `src/backend/http/routes.js:140`). It needs a new
-  build and Release.
+- Chinese file names: the delivered package carries the name as raw UTF-8 in a
+  header that is decoded as Latin-1, so the stored title is double-encoded
+  (`src/frontend/api.js:101`, `src/backend/http/routes.js:140`). Fixed on
+  `main`: the page sends a percent-encoded name and the backend decodes it. The
+  released `v1.0.0` package still has the defect.
 - Delete: notebook and note deletion both ask in a modal, then move the item to
   Joplin's trash; the page counts update. The page has no trash view, so the
   trash contents were not read.
@@ -73,9 +79,12 @@ marked as such.
   request. With the engine binary missing, the page shows `无法创建笔记。` and
   the `引擎出错` banner, and `重启引擎` recovers it.
 - Concurrency: four parallel `create_note` calls return four unique ids and
-  serialize in the engine. Two parallel `create_notebook` calls with the same
-  title both succeed, which contradicts the action description; the duplicate
-  check is missing at `engine/host.cjs:805`. This is an open defect.
+  serialize in the engine. In the delivered package two parallel
+  `create_notebook` calls with the same title both succeed, which contradicts
+  the action description because `notebooks.create` saved without a check.
+  Fixed on `main`: the same title under the same parent returns `ECONFLICT`,
+  and a deleted notebook frees its title. The released `v1.0.0` package still
+  has the old behavior.
 - Fault injection for a broken internal link, a missing resource, and a
   duplicate pair was not run in the guest.
 - The release package contains no AGPL text, 113 installed packages declare a

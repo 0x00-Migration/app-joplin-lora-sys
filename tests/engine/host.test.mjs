@@ -69,6 +69,21 @@ test('engine host contract', { skip }, async (t) => {
     assert.equal(afterDelete.some((item) => item.id === child.id), false)
   })
 
+  await t.test('notebooks.create rejects a duplicate title', async () => {
+    const first = await host.call('notebooks.create', { title: 'Duplicate' })
+    await assert.rejects(
+      host.call('notebooks.create', { title: 'Duplicate' }),
+      (error) => error.code === 'ECONFLICT',
+    )
+    // The same title under another parent is a different notebook.
+    const nested = await host.call('notebooks.create', { title: 'Duplicate', parentId: first.id })
+    assert.equal(nested.parentId, first.id)
+    // A deleted notebook no longer holds the title.
+    await host.call('notebooks.delete', { id: first.id })
+    const again = await host.call('notebooks.create', { title: 'Duplicate' })
+    assert.ok(again.id)
+  })
+
   await t.test('notes create, update, search and delete', async () => {
     const note = await host.call('notes.create', {
       notebookId: state.notebookId,
