@@ -31,12 +31,12 @@ page (index.html + src/frontend)  --fetch /api-->  server.ts (Bun)
                                                         |
                                                  stdio NDJSON
                                                         |
-                                          engine/host.js (Node 22 + @joplin/lib)
+                                          engine/host.cjs (Node 22 + @joplin/lib)
                                                         |
                                              profile (database.sqlite, resources/)
 ```
 
-- `engine/host.js` initializes `@joplin/lib` headlessly through `BaseApplication`. It is the only writer of the profile.
+- `engine/host.cjs` initializes `@joplin/lib` headlessly through `BaseApplication`. It is the only writer of the profile.
 - The backend spawns exactly one host process and serializes requests to it. No listening port belongs to the engine.
 - The page never reads the SQLite database directly and never sees absolute paths.
 - App data lives under `ACDE_APP_DATA`; the Joplin profile is `ACDE_APP_DATA/profile`.

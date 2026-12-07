@@ -8,7 +8,7 @@ This file is the source of truth for every module boundary. Change it before cha
 | --- | --- | --- |
 | Page | `index.html`, `src/frontend/` | Three-pane UI, keyboard, actions, rendering. |
 | Backend | `server.ts`, `src/backend/` (except `engine/`) | HTTP JSON API, validation, uploads, export, engine lifecycle. |
-| Engine host | `engine/host.js`, `src/backend/engine/` | Headless `@joplin/lib` process, NDJSON RPC, profile ownership. |
+| Engine host | `engine/host.cjs`, `src/backend/engine/` | Headless `@joplin/lib` process, NDJSON RPC, profile ownership. |
 | Runtime fetch | `scripts/fetch-runtime.sh` | Node 22 linux-x64 + npm production tree + checksums. |
 
 ## 2. Engine protocol (stdio, one JSON object per line)

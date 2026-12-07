@@ -2,7 +2,7 @@
 
 A Dopame OS app that runs the upstream Joplin engine locally. The app is a Bun backend plus a web page; the backend owns one headless Node process that loads `@joplin/lib` and writes the Joplin profile.
 
-Status: in development. The engine starts in the real Dopame OS guest and creates a real Joplin database. The full operation set is being fixed and tested; see `docs/evidence/phase1-guest-engine.md` for what works and what does not.
+Status: feature-complete for the tier B migration target. CI is green, the CI artifact installs in the Dopame OS guest, and the three-round install acceptance passed; see `docs/final-acceptance.md` and `docs/core-acceptance.md`.
 
 ## Architecture
 

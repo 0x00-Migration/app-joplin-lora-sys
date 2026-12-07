@@ -21,7 +21,7 @@ Reproducible CI, artifact integrity, and three-round install acceptance are mand
 - [x] Headless `@joplin/lib` spike on `acam-lab`: init in 0.45 s; notebook, note, tag, resource, read-back all work.
 - [x] Pin upstream `v3.7.24` (`20301fdae662c52eae22ba6b2f008e83a00fd5bf`); tag verified against the commit.
 - [x] Contracts, runtime fetch, engine host, backend and page skeleton.
-- [ ] Bootstrap branch merged into `main`.
+- [ ] Bootstrap branch merged into `main` (PR open; merge waits for owner authorization).
 
 ## Phase 1 — Engine on the real client (critical path)
 
@@ -55,7 +55,7 @@ Deliverable: three-pane Joplin client.
 - Loading, empty, error, and engine-down states; English and Chinese.
 - Keyboard access, labels, focus, contrast, reduced motion.
 
-Acceptance: `acdev test` passes; light and dark screenshots for empty and populated states; no `prompt()` or `confirm()`.
+Acceptance: `acdev test` passes; light and dark screenshots for empty and populated states; no `prompt()` or `confirm()`. Done: `9 passed, 0 failed, 4 not run` with `--workers 1` (`docs/page.md`); screenshots for empty, populated, and Health states.
 
 ## Phase 4 — Butler semantic E2E
 
@@ -65,6 +65,8 @@ Deliverable: `semantics.e2e.ts` drives the installed app in the real desktop ses
 - No CSS ids, coordinates, DOM injection, or backend API calls as a substitute.
 - File-picker limits are recorded, not hidden.
 
+Done: 4 guest tests pass twice (`docs/evidence/semantic-e2e-guest.md`); the harness skips itself without `ACDE_GUEST=1`.
+
 ## Phase 5 — Official Actions
 
 Deliverable: six Actions in `acde.config.jsonc`: `create_notebook`, `create_note`, `update_note`, `tag_note`, `attach_image`, `search_notes`.
@@ -72,6 +74,8 @@ Deliverable: six Actions in `acde.config.jsonc`: `create_notebook`, `create_note
 - Strict schemas; unknown fields and bad types rejected.
 - Real ids returned; results verified in the database and the UI.
 - Called with `acdev action joplin <name> '<json>' --session vm` through the system agent.
+
+Done: six actions produce real ids in the guest (`docs/evidence/actions-guest.md`); round 3 of `docs/core-acceptance.md` calls two of them on the CI artifact.
 
 ## Phase 6 — New features
 
@@ -84,6 +88,8 @@ Four features from `docs/new-features-plan.md`, approved by the owner on 2026-12
 
 Each has a fixture, a backend test, a UI path, and an acceptance entry.
 
+Done: `audit.*` engine operations, `/api/audit/*` routes, backend tests (45 pass), and the Health panel on the installed app (`docs/core-acceptance.md`, round 2 and 3).
+
 ## Phase 7 — CI and artifact acceptance
 
 - `check.yml`: build, fetch runtime, engine smoke, engine and backend tests, artifact.
@@ -92,6 +98,8 @@ Each has a fixture, a backend test, a UI path, and an acceptance entry.
 - Integration job: backend and page E2E on Linux. The desktop part needs a self-hosted KVM runner; the same harness runs manually on `acam-lab` until one exists.
 - Download the real CI artifact, verify SHA-256 against the GitHub digest, and install it three times in a clean guest.
 - Record run id, artifact id, file manifest, and per-file hashes.
+
+Done: run 47766371867, artifact SHA-256 `21f9eb8d…` matches the API digest, three install rounds pass (`docs/core-acceptance.md`). The tag build and its published-package regression stay open until the release is authorized.
 
 ## Phase 8 — Release
 
