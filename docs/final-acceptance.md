@@ -42,23 +42,47 @@ no code, no tag, and no Release.
 
 ## What is not proven
 
-- The real Butler natural-language call and its approval prompt were not
-  available in this environment. The six declarations were driven through
-  `acdev action`, which returns local debug output.
-- The `添加附件` button opens a GTK file picker that exposes no AT-SPI nodes.
-  The attachment feature was verified by dragging the image into the window;
-  the picker itself was not driven.
-- A Chinese attachment file name passed through `acdev drop` appeared as
-  mojibake. The file opened; the cause is not identified.
-- Delete and failure paths for notebooks, notes, tags, and resources were not
-  exercised in the guest.
-- The four new features are verified in the healthy state. Fault injection for
-  a broken internal link, a missing resource, and a duplicate pair was not run
-  in the guest.
+The 2026-12-07 supplement in `docs/core-acceptance.md` tests the paths below
+and records the commands, output, and screenshots. Items that remain open are
+marked as such.
+
+- Butler natural language: the panel opens, accepts a sentence, and fails with
+  `总管这一轮出错了` because the guest has no model service (`pi 无可用模型`).
+  A full natural-language turn cannot run in this environment.
+- Butler approval click page: the six delivered actions are `risky` or
+  `readOnly`, so the system agent auto-approves them under rule 33. A temporary
+  test build (`joplin-approval-test`, `update_note` marked destructive) proved
+  rule 34 allow and deny with audit records `a-2026-12-07-000061` and
+  `a-2026-12-07-000064`. That build was uninstalled; the release was not
+  changed.
+- Native file picker: the GTK dialog has no AT-SPI nodes, and `acdev choose`
+  cannot answer it. Keyboard input through `acdev input desktop` completed a
+  real upload, so the picker path works when driven by keys.
+- Drag-in: `acdev drop` reports `dropped 1 file`, but the page receives no drop
+  event, even with the file present in the guest. The acdev 1.2.3 drag path
+  remains unverified.
+- Chinese file names: the upload header carries the name as raw UTF-8,
+  `request.headers.get` decodes it as Latin-1, and the title is stored
+  double-encoded. This is an application defect in the delivered package
+  (`src/frontend/api.js:101`, `src/backend/http/routes.js:140`). It needs a new
+  build and Release.
+- Delete: notebook and note deletion both ask in a modal, then move the item to
+  Joplin's trash; the page counts update. The page has no trash view, so the
+  trash contents were not read.
+- Failure: a killed engine host is restarted by the backend on the next
+  request. With the engine binary missing, the page shows `无法创建笔记。` and
+  the `引擎出错` banner, and `重启引擎` recovers it.
+- Concurrency: four parallel `create_note` calls return four unique ids and
+  serialize in the engine. Two parallel `create_notebook` calls with the same
+  title both succeed, which contradicts the action description; the duplicate
+  check is missing at `engine/host.cjs:805`. This is an open defect.
+- Fault injection for a broken internal link, a missing resource, and a
+  duplicate pair was not run in the guest.
 - The release package contains no AGPL text, 113 installed packages declare a
   license without shipping its text, and four real packages have neither
-  (`node-bitmap`, `tkwidgets`, `format`, `querystring`). See
-  `docs/license-audit.md`. Closing this needs a new build and Release.
+  (`node-bitmap`, `tkwidgets`, `format`, `querystring`). LGPL text exists only
+  in `node-notifier/vendor/snoreToast/LICENSE`. See `docs/license-audit.md`.
+  Closing this needs a new build and Release.
 - Evidence screenshots are temporary R2 objects with a 90-day life. The
   commands in `docs/core-acceptance.md` regenerate the same evidence.
 - The score is a self-assessment. Only judge review decides the award.

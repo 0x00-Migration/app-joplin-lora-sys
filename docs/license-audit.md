@@ -138,7 +138,7 @@ The Node runtime is the exception: `backend/engine/runtime/node/LICENSE` exists,
 | Component | Duty | Current state |
 | --- | --- | --- |
 | AGPL-3.0-or-later Joplin engine (`joplin`, `@joplin/*`) | ship the license text and make the corresponding source available | source is public at the repo and at upstream `v3.7.24`; the license text is in the repo `LICENSE`, but **no AGPL text is in the release package** |
-| LGPL-3.0-or-later libvips (`@img/sharp-libvips-*`) | ship the license text, keep the library unmodified, provide source | library is unmodified; **no LGPL text in the package**; source is published by the `@img` packages and the libvips project |
+| LGPL-3.0-or-later libvips (`@img/sharp-libvips-*`) | ship the license text, keep the library unmodified, provide source | library is unmodified; **the libvips license file is not in the package**; the only LGPL text in the package is `node-notifier/vendor/snoreToast/LICENSE`, which belongs to snoreToast; source is published by the `@img` packages and the libvips project |
 | MIT/BSD/ISC/Apache components | keep copyright and permission notices | 579 packages keep their files; 113 rely on metadata only |
 | `node-bitmap` | no declared grant at all | distributed with the package; **no license to comply with and no permission text to show** |
 | Node.js 22.23.4 | ship its license | `LICENSE` is present in the runtime |
