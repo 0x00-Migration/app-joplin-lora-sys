@@ -8,12 +8,26 @@ const path = require('node:path')
 const readline = require('node:readline')
 const { createRequire } = require('node:module')
 
+const APP_VERSION = '3.7.1'
+const MAX_LINE_BYTES = 64 * 1024 * 1024
+const MAX_RESOURCE_BYTES = 32 * 1024 * 1024
+const KNOWN_CODES = new Set(['EINVAL', 'ENOENT', 'ECONFLICT', 'EIO', 'EUNSUPPORTED'])
+
+// Keep stdout for protocol frames only, including anything Joplin logs while
+// the modules are being loaded.
+console.log = (...args) => console.error(...args)
+console.info = (...args) => console.error(...args)
+
 const here = __dirname
 const runtimeApp = path.join(here, 'runtime', 'app')
 const requireEngine = createRequire(path.join(runtimeApp, 'package.json'))
 
 function fail(code, message) {
 	return { __error: true, code, message }
+}
+
+function isError(value) {
+	return !!value && value.__error === true
 }
 
 function asString(value, field, { required = false, max = 0 } = {}) {
@@ -27,8 +41,18 @@ function asString(value, field, { required = false, max = 0 } = {}) {
 	return value
 }
 
+function asBoolean(value, field) {
+	if (value === undefined || value === null) return undefined
+	if (typeof value !== 'boolean') return fail('EINVAL', `${field} must be a boolean`)
+	return value
+}
+
 function normalizeError(error) {
-	const code = error && (error.code === 'ENOENT' || error.status === 404) ? 'ENOENT' : 'EIO'
+	// ECONFLICT and EINVAL carry meaning for the backend; everything else that
+	// is not a missing item is an internal engine failure.
+	let code = 'EIO'
+	if (error && KNOWN_CODES.has(error.code)) code = error.code
+	else if (error && (error.status === 404 || error.code === 'ENOENT')) code = 'ENOENT'
 	return { code, message: error instanceof Error ? error.message : String(error) }
 }
 
@@ -49,18 +73,22 @@ function loadJoplin() {
 	const EncryptionService = requireEngine('@joplin/lib/services/e2ee/EncryptionService').default
 	const FileApiDriverLocal = requireEngine('@joplin/lib/file-api-driver-local').default
 
+	// @joplin/lib/registry exports { reg }, not a default export.
+	const { reg } = requireEngine('@joplin/lib/registry')
+
 	const models = {
 		BaseApplication,
 		Setting,
 		Logger,
 		initLib,
 		shim: requireEngine('@joplin/lib/shim').default,
-		registry: requireEngine('@joplin/lib/registry').default,
+		reg,
 		Folder: requireEngine('@joplin/lib/models/Folder').default,
 		Note: requireEngine('@joplin/lib/models/Note').default,
 		Tag: requireEngine('@joplin/lib/models/Tag').default,
 		Resource,
 		InteropService: requireEngine('@joplin/lib/services/interop/InteropService').default,
+		SearchEngine: requireEngine('@joplin/lib/services/search/SearchEngine').default,
 	}
 
 	let sharp = null
@@ -86,57 +114,86 @@ function loadJoplin() {
 
 	models.Setting.setConstant('appId', 'net.cozic.joplin-cli')
 	models.Setting.setConstant('appType', 'cli')
-	shimInitCli({ sharp, keytar: null, appVersion: '3.7.1', nodeSqlite })
+	shimInitCli({ sharp, keytar: null, appVersion: APP_VERSION, nodeSqlite })
 
-	// Joplin's logger must never corrupt the protocol stream.
-	const protocolWrite = process.stdout.write.bind(process.stdout)
-	console.log = (...args) => console.error(...args)
-	console.info = (...args) => console.error(...args)
 	const logger = new models.Logger()
 	models.Logger.initializeGlobalLogger(logger)
 	models.initLib(logger)
 
-	joplin = { ...models, protocolWrite, app: null }
+	joplin = { ...models, app: null }
 	return joplin
 }
 
 let started = false
+let profileDir = null
+let lockPath = null
+let exitAfterResponse = false
 
 async function ensureStarted(args) {
 	const lib = loadJoplin()
-	if (started) return lib
+	if (started) {
+		if (args?.profileDir !== undefined) {
+			if (typeof args.profileDir !== 'string') return fail('EINVAL', 'profileDir must be a string')
+			if (path.resolve(args.profileDir) !== profileDir) {
+				return fail('ECONFLICT', 'Engine is already initialized with a different profile')
+			}
+		}
+		return lib
+	}
 
-	const profileDir = asString(args?.profileDir, 'profileDir', { required: true })
-	if (profileDir.__error) return profileDir
-	if (!path.isAbsolute(profileDir)) return fail('EINVAL', 'profileDir must be absolute')
+	const requested = asString(args?.profileDir, 'profileDir', { required: true })
+	if (isError(requested)) return requested
+	if (!path.isAbsolute(requested)) return fail('EINVAL', 'profileDir must be absolute')
+	const resolved = path.resolve(requested)
 
-	fs.mkdirSync(profileDir, { recursive: true })
-	acquireLock(profileDir)
+	fs.mkdirSync(resolved, { recursive: true })
+	acquireLock(resolved)
+	profileDir = resolved
 
 	const app = new lib.BaseApplication()
-	await app.start(['node', 'joplin', '--profile', profileDir, '--log-level', 'error'], { keychainEnabled: false })
+	try {
+		await app.start(['node', 'joplin', '--profile', resolved, '--log-level', 'error'], { keychainEnabled: false })
+	} catch (error) {
+		profileDir = null
+		releaseLock()
+		throw error
+	}
 	lib.app = app
 	started = true
 	return lib
 }
 
-let lockPath = null
-
-function acquireLock(profileDir) {
-	lockPath = path.join(profileDir, '.app-engine.lock')
-	for (let attempt = 0; attempt < 2; attempt++) {
+function readLock(file) {
+	try {
+		const raw = fs.readFileSync(file, 'utf8').trim()
 		try {
-			const fd = fs.openSync(lockPath, 'wx')
-			fs.writeSync(fd, String(process.pid))
+			return JSON.parse(raw)
+		} catch {
+			return { pid: Number(raw) }
+		}
+	} catch {
+		return null
+	}
+}
+
+function acquireLock(dir) {
+	const file = path.join(dir, '.app-engine.lock')
+	for (let attempt = 0; attempt < 3; attempt++) {
+		try {
+			const fd = fs.openSync(file, 'wx')
+			fs.writeSync(fd, JSON.stringify({ pid: process.pid, startedAt: Date.now() }))
 			fs.closeSync(fd)
+			lockPath = file
 			return
 		} catch (error) {
 			if (error.code !== 'EEXIST') throw error
-			const pid = Number(fs.readFileSync(lockPath, 'utf8').trim())
+			const info = readLock(file)
+			const pid = Number(info?.pid)
 			if (pid && pid !== process.pid && isAlive(pid)) {
 				throw Object.assign(new Error(`Profile is already open by pid ${pid}`), { code: 'ECONFLICT' })
 			}
-			fs.rmSync(lockPath, { force: true })
+			// The previous owner is gone; take over its lock.
+			fs.rmSync(file, { force: true })
 		}
 	}
 	throw Object.assign(new Error('Could not lock the profile'), { code: 'ECONFLICT' })
@@ -146,13 +203,17 @@ function isAlive(pid) {
 	try {
 		process.kill(pid, 0)
 		return true
-	} catch {
-		return false
+	} catch (error) {
+		// EPERM means the process exists but belongs to another user.
+		return error.code === 'EPERM'
 	}
 }
 
 function releaseLock() {
-	if (lockPath) fs.rmSync(lockPath, { force: true })
+	if (!lockPath) return
+	const info = readLock(lockPath)
+	if (!info || Number(info.pid) === process.pid) fs.rmSync(lockPath, { force: true })
+	lockPath = null
 }
 
 function noteSummary(note) {
@@ -167,18 +228,18 @@ function noteSummary(note) {
 }
 
 async function resourceList(body) {
-	const lib = joplin
-	const ids = await lib.Note.linkedResourceIds(body || '')
+	const { Note, Resource } = joplin
+	const ids = await Note.linkedResourceIds(body || '')
 	const output = []
 	for (const id of ids) {
-		const resource = await lib.Resource.load(id)
+		const resource = await Resource.load(id)
 		if (!resource) continue
 		output.push({
 			id: resource.id,
 			title: resource.title || '',
 			mime: resource.mime || '',
 			size: resource.size || 0,
-			file: lib.Resource.fullPath(resource),
+			file: Resource.fullPath(resource),
 		})
 	}
 	return output
@@ -186,7 +247,8 @@ async function resourceList(body) {
 
 async function notebooksList() {
 	const { Folder } = joplin
-	const folders = await Folder.all()
+	// Folder.all() includes trashed notebooks; the API lists only live ones.
+	const folders = (await Folder.all()).filter((folder) => !folder.deleted_time)
 	await Folder.addNoteCounts(folders, true)
 	return folders.map((folder) => ({
 		id: folder.id,
@@ -197,34 +259,33 @@ async function notebooksList() {
 }
 
 async function notesList(args) {
-	const { Note } = joplin
+	const { Note, reg } = joplin
 	const limit = Math.min(Math.max(Number(args?.limit) || 50, 1), 200)
 	const offset = Math.max(Number(args?.offset) || 0, 0)
-	const conditions = ['deleted_time = 0']
-	const params = []
 
 	const notebookId = asString(args?.notebookId, 'notebookId')
-	if (notebookId && !notebookId.__error) {
+	if (isError(notebookId)) return notebookId
+
+	const query = asString(args?.query, 'query', { max: 200 })
+	if (isError(query)) return query
+	const trimmed = (query || '').trim()
+	if (trimmed) return searchNotes(trimmed, notebookId, limit, offset)
+
+	const conditions = ['deleted_time = 0']
+	const params = []
+	if (notebookId) {
 		conditions.push('parent_id = ?')
 		params.push(notebookId)
 	}
 
-	const query = asString(args?.query, 'query', { max: 200 })
-	if (query && !query.__error && query.trim()) {
-		conditions.push('(title LIKE ? OR body LIKE ?)')
-		const pattern = `%${query.trim()}%`
-		params.push(pattern, pattern)
-	}
-
-	const counted = await joplin.registry.db().selectOne(
+	const counted = await reg.db().selectOne(
 		`SELECT count(*) AS total FROM notes WHERE ${conditions.join(' AND ')}`,
 		params,
 	)
-	const total = counted?.total || 0
 	const rows = await Note.search({
 		conditions,
 		conditionsParams: params,
-		fields: ['id', 'title', 'parent_id', 'is_todo', 'todo_completed', 'updated_time', 'body'],
+		fields: ['id', 'title', 'parent_id', 'is_todo', 'todo_completed', 'updated_time'],
 		orderBy: [{ by: 'updated_time', dir: 'DESC' }],
 		limit,
 		offset,
@@ -233,7 +294,43 @@ async function notesList(args) {
 	return {
 		items: rows.map((note) => ({
 			...noteSummary(note),
-			excerpt: query && query.trim() ? excerpt(note.body, query.trim()) : '',
+			excerpt: '',
+		})),
+		total: counted?.total || 0,
+	}
+}
+
+async function searchNotes(query, notebookId, limit, offset) {
+	const { Note, SearchEngine } = joplin
+	const engine = SearchEngine.instance()
+	// Index pending note changes before searching. scheduleSyncTables debounces
+	// by 10s, which would miss a note edited just before the query.
+	await engine.syncTables()
+	// determineSearchType_ inside the engine routes zh/ja/ko/th to the basic
+	// (nonlatin) path automatically, so callers pass a plain query.
+	let rows = await engine.search(query, { appendWildCards: true })
+	if (notebookId) rows = rows.filter((row) => row.parent_id === notebookId)
+
+	const total = rows.length
+	const page = rows.slice(offset, offset + limit)
+	const bodies = new Map()
+	const ids = page.map((row) => row.id).filter(Boolean)
+	if (ids.length) {
+		const records = await Note.modelSelectAll(
+			`SELECT id, body FROM notes WHERE deleted_time = 0 AND id IN (${Note.escapeIdsForSql(ids)})`,
+		)
+		for (const record of records) bodies.set(record.id, record.body || '')
+	}
+
+	return {
+		items: page.map((row) => ({
+			id: row.id,
+			title: row.title || '',
+			notebookId: row.parent_id || '',
+			isTodo: !!row.is_todo,
+			todoCompleted: !!row.todo_completed,
+			updatedTime: row.user_updated_time || row.updated_time || 0,
+			excerpt: excerpt(bodies.get(row.id) || '', query),
 		})),
 		total,
 	}
@@ -248,9 +345,9 @@ function excerpt(body, query) {
 }
 
 async function notesGet(args) {
-	const { Note, Tag, Resource } = joplin
+	const { Note, Tag } = joplin
 	const id = asString(args?.id, 'id', { required: true })
-	if (id.__error) return id
+	if (isError(id)) return id
 	const note = await Note.load(id)
 	if (!note || note.deleted_time) return fail('ENOENT', 'Note not found')
 	const tags = await Tag.tagsByNoteId(note.id)
@@ -271,16 +368,18 @@ async function notesGet(args) {
 async function notesCreate(args) {
 	const { Note } = joplin
 	const notebookId = asString(args?.notebookId, 'notebookId', { required: true })
-	if (notebookId.__error) return notebookId
+	if (isError(notebookId)) return notebookId
 	const title = asString(args?.title, 'title', { max: 512 })
-	if (title?.__error) return title
+	if (isError(title)) return title
 	const body = asString(args?.body, 'body', { max: 5_000_000 })
-	if (body?.__error) return body
+	if (isError(body)) return body
+	const isTodo = asBoolean(args?.isTodo, 'isTodo')
+	if (isError(isTodo)) return isTodo
 	const note = await Note.save({
 		parent_id: notebookId,
 		title: title || 'Untitled',
 		body: body || '',
-		is_todo: args?.isTodo ? 1 : 0,
+		is_todo: isTodo ? 1 : 0,
 		todo_completed: 0,
 	})
 	return { id: note.id }
@@ -289,25 +388,29 @@ async function notesCreate(args) {
 async function notesUpdate(args) {
 	const { Note } = joplin
 	const id = asString(args?.id, 'id', { required: true })
-	if (id.__error) return id
+	if (isError(id)) return id
 	const note = await Note.load(id)
 	if (!note || note.deleted_time) return fail('ENOENT', 'Note not found')
 
 	if (args.title !== undefined) {
-		const title = asString(args.title, 'title', { max: 512 })
-		if (title.__error) return title
+		const title = asString(args.title, 'title', { required: true, max: 512 })
+		if (isError(title)) return title
 		note.title = title
 	}
 	if (args.body !== undefined) {
 		const body = asString(args.body, 'body', { max: 5_000_000 })
-		if (body.__error) return body
+		if (isError(body)) return body
 		note.body = body
 	}
-	if (args.isTodo !== undefined) note.is_todo = args.isTodo ? 1 : 0
-	if (args.todoCompleted !== undefined) note.todo_completed = args.todoCompleted ? Date.now() : 0
+	const isTodo = asBoolean(args.isTodo, 'isTodo')
+	if (isError(isTodo)) return isTodo
+	if (isTodo !== undefined) note.is_todo = isTodo ? 1 : 0
+	const todoCompleted = asBoolean(args.todoCompleted, 'todoCompleted')
+	if (isError(todoCompleted)) return todoCompleted
+	if (todoCompleted !== undefined) note.todo_completed = todoCompleted ? Date.now() : 0
 	if (args.notebookId !== undefined) {
 		const notebookId = asString(args.notebookId, 'notebookId', { required: true })
-		if (notebookId.__error) return notebookId
+		if (isError(notebookId)) return notebookId
 		note.parent_id = notebookId
 	}
 	await Note.save(note)
@@ -317,8 +420,10 @@ async function notesUpdate(args) {
 async function notesDelete(args) {
 	const { Note } = joplin
 	const id = asString(args?.id, 'id', { required: true })
-	if (id.__error) return id
-	await Note.delete(id, { toTrash: !args?.permanent, sourceDescription: 'app-joplin' })
+	if (isError(id)) return id
+	const permanent = asBoolean(args?.permanent, 'permanent')
+	if (isError(permanent)) return permanent
+	await Note.delete(id, { toTrash: !permanent, sourceDescription: 'app-joplin' })
 	return { deleted: true }
 }
 
@@ -331,65 +436,87 @@ async function tagsList() {
 async function tagsAdd(args) {
 	const { Tag } = joplin
 	const noteId = asString(args?.noteId, 'noteId', { required: true })
-	if (noteId.__error) return noteId
+	if (isError(noteId)) return noteId
 	const title = asString(args?.title, 'title', { required: true, max: 128 })
-	if (title.__error) return title
-	const tag = await Tag.addNoteTagByTitle(noteId, title)
+	if (isError(title)) return title
+	// addNoteTagByTitle returns the NoteTag link, not the tag itself.
+	let tag = await Tag.loadByTitle(title)
+	if (!tag) tag = await Tag.save({ title }, { userSideValidation: true })
+	await Tag.addNote(tag.id, noteId)
 	return { id: tag.id, title: tag.title || '' }
 }
 
 async function tagsRemove(args) {
 	const { Tag } = joplin
 	const noteId = asString(args?.noteId, 'noteId', { required: true })
-	if (noteId.__error) return noteId
+	if (isError(noteId)) return noteId
 	const tagId = asString(args?.tagId, 'tagId', { required: true })
-	if (tagId.__error) return tagId
+	if (isError(tagId)) return tagId
 	await Tag.removeNote(tagId, noteId)
 	return { removed: true }
 }
 
 async function resourcesAdd(args) {
-	const { Note, Resource, shim } = joplin
+	const { Note } = joplin
 	const noteId = asString(args?.noteId, 'noteId', { required: true })
-	if (noteId.__error) return noteId
+	if (isError(noteId)) return noteId
 	const note = await Note.load(noteId)
 	if (!note || note.deleted_time) return fail('ENOENT', 'Note not found')
 
-	const fileName = asString(args?.fileName, 'fileName', { required: true, max: 255 })
-	if (fileName.__error) return fileName
-	const safeName = path.basename(fileName).replace(/[\\/:*?"<>|]/g, '_')
-	const tmpDir = path.join(path.dirname(lockPath || '.'), 'tmp')
+	let fileName = asString(args?.fileName, 'fileName', { max: 255 })
+	if (isError(fileName)) return fileName
+	const mime = asString(args?.mime, 'mime', { max: 128 })
+	if (isError(mime)) return mime
+
+	const tmpDir = path.join(profileDir, 'tmp')
 	fs.mkdirSync(tmpDir, { recursive: true })
-	const tmpFile = path.join(tmpDir, `${Date.now()}-${safeName}`)
 
 	if (typeof args?.base64 === 'string') {
-		if (args.base64.length > 44 * 1024 * 1024) return fail('EINVAL', 'File is too large')
-		fs.writeFileSync(tmpFile, Buffer.from(args.base64, 'base64'))
-	} else {
-		const sourcePath = asString(args?.filePath, 'filePath', { required: true })
-		if (sourcePath.__error) return sourcePath
-		fs.copyFileSync(sourcePath, tmpFile)
+		if (!fileName) return fail('EINVAL', 'fileName is required')
+		if (args.base64.length > Math.ceil((MAX_RESOURCE_BYTES * 4) / 3)) return fail('EINVAL', 'File is too large')
+		const data = Buffer.from(args.base64, 'base64')
+		if (data.length > MAX_RESOURCE_BYTES) return fail('EINVAL', 'File is too large')
+		const safeName = path.basename(fileName).replace(/[\\/:*?"<>|]/g, '_')
+		const tmpFile = path.join(tmpDir, `${Date.now()}-${safeName}`)
+		fs.writeFileSync(tmpFile, data)
+		try {
+			return await addResourceFromFile(note, tmpFile, fileName, mime)
+		} finally {
+			fs.rmSync(tmpFile, { force: true })
+		}
 	}
 
-	try {
-		const resource = await shim.createResourceFromPath(tmpFile, null, {})
-		if (!resource) return fail('EIO', 'Joplin did not create a resource')
-		const markup = Resource.markupTag(resource, 1)
-		const body = `${note.body || ''}${note.body ? '\n\n' : ''}${markup}`
-		note.body = body
-		await Note.save(note)
-		return { id: resource.id, title: resource.title || '', mime: resource.mime || '', size: resource.size || 0 }
-	} finally {
-		fs.rmSync(tmpFile, { force: true })
+	const sourcePath = asString(args?.filePath, 'filePath', { required: true })
+	if (isError(sourcePath)) return sourcePath
+	const stat = fs.statSync(sourcePath)
+	if (!stat.isFile()) return fail('EINVAL', 'filePath must be a file')
+	if (stat.size > MAX_RESOURCE_BYTES) return fail('EINVAL', 'File is too large')
+	fileName = fileName || path.basename(sourcePath)
+	return addResourceFromFile(note, sourcePath, fileName, mime)
+}
+
+async function addResourceFromFile(note, filePath, fileName, mime) {
+	const { Note, Resource, shim } = joplin
+	// createResourceFromPath derives the title from the temporary file name, so
+	// pass the user-facing name explicitly.
+	const resource = await shim.createResourceFromPath(filePath, { title: path.basename(fileName) }, {})
+	if (!resource) return fail('EIO', 'Joplin did not create a resource')
+	if (mime && resource.mime !== mime) {
+		resource.mime = mime
+		await Resource.save(resource)
 	}
+	const markup = Resource.markupTag(resource, 1)
+	note.body = `${note.body || ''}${note.body ? '\n\n' : ''}${markup}`
+	await Note.save(note)
+	return { id: resource.id, title: resource.title || '', mime: resource.mime || '', size: resource.size || 0 }
 }
 
 async function resourcesFile(args) {
 	const { Resource } = joplin
 	const id = asString(args?.id, 'id', { required: true })
-	if (id.__error) return id
+	if (isError(id)) return id
 	const resource = await Resource.load(id)
-	if (!resource) return fail('ENOENT', 'Resource not found')
+	if (!resource || resource.deleted_time) return fail('ENOENT', 'Resource not found')
 	const file = Resource.fullPath(resource)
 	if (!fs.existsSync(file)) return fail('ENOENT', 'Resource blob is missing')
 	return { file, title: resource.title || '', mime: resource.mime || '', size: resource.size || 0 }
@@ -398,67 +525,84 @@ async function resourcesFile(args) {
 async function resourcesDelete(args) {
 	const { Resource } = joplin
 	const id = asString(args?.id, 'id', { required: true })
-	if (id.__error) return id
-	await Resource.delete(id)
+	if (isError(id)) return id
+	const resource = await Resource.load(id)
+	if (!resource || resource.deleted_time) return fail('ENOENT', 'Resource not found')
+	await Resource.delete(id, { sourceDescription: 'app-joplin' })
 	return { deleted: true }
 }
 
 async function exportJex(args) {
 	const { InteropService } = joplin
 	const targetDir = asString(args?.targetDir, 'targetDir', { required: true })
-	if (targetDir.__error) return targetDir
+	if (isError(targetDir)) return targetDir
+	if (!path.isAbsolute(targetDir)) return fail('EINVAL', 'targetDir must be absolute')
 	fs.mkdirSync(targetDir, { recursive: true })
 	const stamp = new Date().toISOString().replace(/[:.]/g, '-')
 	const file = path.join(targetDir, `JoplinExport-${stamp}.jex`)
 	const options = { path: file, format: 'jex' }
 	if (args?.notebookId) {
 		const notebookId = asString(args.notebookId, 'notebookId', { required: true })
-		if (notebookId.__error) return notebookId
+		if (isError(notebookId)) return notebookId
 		options.sourceFolderIds = [notebookId]
 	}
-	const result = await InteropService.instance().export(options)
-	return { file, size: fs.statSync(file).size, warnings: result.warnings || [] }
+	await InteropService.instance().export(options)
+	return { file, size: fs.statSync(file).size }
 }
 
 async function stats() {
-	const { Note, Folder, Tag, Resource } = joplin
-	const db = joplin.registry.db()
+	const { reg } = joplin
+	const db = reg.db()
+	// Tags and resources are deleted permanently, so their tables have no
+	// deleted_time column; only folders and notes are soft-deleted.
 	const counts = await db.selectOne(`
 		SELECT
 			(SELECT count(*) FROM folders WHERE deleted_time = 0) AS notebooks,
 			(SELECT count(*) FROM notes WHERE deleted_time = 0) AS notes,
-			(SELECT count(*) FROM tags WHERE deleted_time = 0) AS tags,
-			(SELECT count(*) FROM resources WHERE deleted_time = 0) AS resources
+			(SELECT count(*) FROM tags) AS tags,
+			(SELECT count(*) FROM resources) AS resources
 	`)
+	let dbBytes = 0
+	try {
+		dbBytes = fs.statSync(path.join(profileDir, 'database.sqlite')).size
+	} catch {
+		// The database may not exist yet on a fresh profile.
+	}
 	return {
 		notebooks: counts.notebooks || 0,
 		notes: counts.notes || 0,
 		tags: counts.tags || 0,
 		resources: counts.resources || 0,
-		dbBytes: fs.statSync(path.join(path.dirname(lockPath || '.'), 'database.sqlite')).size,
+		dbBytes,
 	}
 }
 
 async function notebooksCreate(args) {
 	const { Folder } = joplin
 	const title = asString(args?.title, 'title', { required: true, max: 512 })
-	if (title.__error) return title
-	const folder = await Folder.save({ title, parent_id: args?.parentId || '' })
+	if (isError(title)) return title
+	const parentId = asString(args?.parentId, 'parentId')
+	if (isError(parentId)) return parentId
+	const folder = await Folder.save({ title, parent_id: parentId || '' })
 	return { id: folder.id, title: folder.title, parentId: folder.parent_id || '' }
 }
 
 async function notebooksUpdate(args) {
 	const { Folder } = joplin
 	const id = asString(args?.id, 'id', { required: true })
-	if (id.__error) return id
+	if (isError(id)) return id
 	const folder = await Folder.load(id)
 	if (!folder || folder.deleted_time) return fail('ENOENT', 'Notebook not found')
 	if (args.title !== undefined) {
 		const title = asString(args.title, 'title', { required: true, max: 512 })
-		if (title.__error) return title
+		if (isError(title)) return title
 		folder.title = title
 	}
-	if (args.parentId !== undefined) folder.parent_id = args.parentId || ''
+	if (args.parentId !== undefined) {
+		const parentId = asString(args.parentId, 'parentId')
+		if (isError(parentId)) return parentId
+		folder.parent_id = parentId || ''
+	}
 	await Folder.save(folder)
 	return { id: folder.id, title: folder.title, parentId: folder.parent_id || '' }
 }
@@ -466,15 +610,32 @@ async function notebooksUpdate(args) {
 async function notebooksDelete(args) {
 	const { Folder } = joplin
 	const id = asString(args?.id, 'id', { required: true })
-	if (id.__error) return id
-	await Folder.delete(id, { toTrash: !args?.permanent, sourceDescription: 'app-joplin' })
+	if (isError(id)) return id
+	const permanent = asBoolean(args?.permanent, 'permanent')
+	if (isError(permanent)) return permanent
+	await Folder.delete(id, { toTrash: !permanent, sourceDescription: 'app-joplin' })
 	return { deleted: true }
+}
+
+async function shutdown() {
+	if (started) {
+		try {
+			await joplin.reg.db().close()
+		} catch (error) {
+			console.error(`shutdown: ${error instanceof Error ? error.message : String(error)}`)
+		}
+	}
+	releaseLock()
+	started = false
+	exitAfterResponse = true
+	return { ok: true }
 }
 
 const handlers = {
 	init: async (args) => {
-		await ensureStarted(args)
-		return { appVersion: '3.7.1', profileDir: args.profileDir }
+		const lib = await ensureStarted(args)
+		if (isError(lib)) return lib
+		return { appVersion: APP_VERSION, profileDir }
 	},
 	'notebooks.list': notebooksList,
 	'notebooks.create': notebooksCreate,
@@ -493,25 +654,30 @@ const handlers = {
 	'resources.delete': resourcesDelete,
 	'export.jex': exportJex,
 	stats,
-	shutdown: async () => {
-		try {
-			if (started) await joplin.registry.db().close()
-		} finally {
-			releaseLock()
-		}
-		setImmediate(() => process.exit(0))
-		return { ok: true }
-	},
+	shutdown,
+}
+
+function validateRequest(request) {
+	if (!request || typeof request !== 'object' || Array.isArray(request)) {
+		return fail('EINVAL', 'Request must be an object')
+	}
+	if (typeof request.op !== 'string' || !request.op) return fail('EINVAL', 'op must be a string')
+	if (request.args !== undefined && (request.args === null || typeof request.args !== 'object' || Array.isArray(request.args))) {
+		return fail('EINVAL', 'args must be an object')
+	}
+	return null
 }
 
 async function handle(request) {
-	const args = request?.args && typeof request.args === 'object' ? request.args : {}
-	const handler = handlers[request?.op]
-	if (!handler) return fail('EUNSUPPORTED', `Unknown operation: ${request?.op}`)
+	const invalid = validateRequest(request)
+	if (invalid) return invalid
+	const args = request.args || {}
+	const handler = handlers[request.op]
+	if (!handler) return fail('EUNSUPPORTED', `Unknown operation: ${request.op}`)
 	if (request.op !== 'init' && !started) return fail('EINVAL', 'Engine is not initialized')
 	try {
 		const result = await handler(args)
-		if (result && result.__error) {
+		if (isError(result)) {
 			const { __error, ...error } = result
 			return { __error: true, ...error }
 		}
@@ -526,8 +692,18 @@ function main() {
 	const output = process.stdout.write.bind(process.stdout)
 	let queue = Promise.resolve()
 
+	process.stdout.on('error', () => {
+		// The backend is gone; never leave a profile locked behind.
+		releaseLock()
+		process.exit(0)
+	})
+
 	input.on('line', (line) => {
 		if (!line.trim()) return
+		if (Buffer.byteLength(line) > MAX_LINE_BYTES) {
+			output(`${JSON.stringify({ id: null, ok: false, error: { code: 'EINVAL', message: 'Request line is too large' } })}\n`)
+			return
+		}
 		queue = queue.then(async () => {
 			let request
 			try {
@@ -537,10 +713,12 @@ function main() {
 				return
 			}
 			const result = await handle(request)
-			const response = result && result.__error
-				? { id: request.id ?? null, ok: false, error: { code: result.code, message: result.message } }
-				: { id: request.id ?? null, ok: true, result }
+			const id = request && typeof request === 'object' && !Array.isArray(request) ? request.id ?? null : null
+			const response = isError(result)
+				? { id, ok: false, error: { code: result.code, message: result.message } }
+				: { id, ok: true, result }
 			output(`${JSON.stringify(response)}\n`)
+			if (exitAfterResponse) setImmediate(() => process.exit(0))
 		})
 	})
 
@@ -551,14 +729,12 @@ function main() {
 		})
 	})
 
-	process.on('SIGTERM', () => {
+	const stop = () => {
 		releaseLock()
 		process.exit(0)
-	})
-	process.on('SIGINT', () => {
-		releaseLock()
-		process.exit(0)
-	})
+	}
+	process.on('SIGTERM', stop)
+	process.on('SIGINT', stop)
 }
 
 main()
