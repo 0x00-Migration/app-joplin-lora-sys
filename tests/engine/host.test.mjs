@@ -143,6 +143,26 @@ test('engine host contract', { skip }, async (t) => {
     assert.ok(item.excerpt.includes('火星计划'), item.excerpt)
   })
 
+  await t.test('search keeps the note title case after FTS sync', async () => {
+    const note = await host.call('notes.create', {
+      notebookId: state.notebookId,
+      title: 'Mixed Case Title',
+      body: 'case marker',
+    })
+    const first = await host.call('notes.list', { query: 'Mixed' })
+    const firstItem = first.items.find((entry) => entry.id === note.id)
+    assert.ok(firstItem, 'note is in search results')
+    assert.equal(firstItem.title, 'Mixed Case Title')
+
+    // Each notes.list call runs syncTables(). The second call proves the title
+    // still comes from the note table once the FTS row is indexed again.
+    await host.call('notes.list', { query: 'case marker' })
+    const second = await host.call('notes.list', { query: 'Mixed' })
+    const secondItem = second.items.find((entry) => entry.id === note.id)
+    assert.ok(secondItem, 'note is still in search results')
+    assert.equal(secondItem.title, 'Mixed Case Title')
+  })
+
   await t.test('tags add, list and remove', async () => {
     const tag = await host.call('tags.add', { noteId: state.noteId, title: 'engine-test' })
     assert.ok(tag.id)
