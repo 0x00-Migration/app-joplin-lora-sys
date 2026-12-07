@@ -1306,6 +1306,167 @@ html.dialog-open body {
   padding-top: 4px;
 }
 
+/* --- health view ------------------------------------------------------- */
+
+/* A non-modal panel: the editor keeps its layout and stays usable while the
+   reports are open. */
+.health-panel {
+  position: fixed;
+  z-index: 60;
+  top: 64px;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  width: min(420px, calc(100vw - 32px));
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.health-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.health-head h2 {
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.health-body {
+  overflow: auto;
+  padding: 0 16px 16px;
+}
+
+.health-section {
+  padding: 14px 0;
+}
+
+.health-section + .health-section {
+  border-top: 1px solid var(--line);
+}
+
+.health-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.health-section h3 {
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.health-summary {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.health-loading {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--text-faint);
+}
+
+.health-error {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--danger);
+}
+
+.health-clean {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--ok);
+}
+
+.health-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.health-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.health-note {
+  align-self: flex-start;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.health-entry-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.health-detail {
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.health-tag {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.health-tag-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.health-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.health-group-size {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.health-group .health-list {
+  margin: 0;
+  gap: 4px;
+}
+
+.health-group .health-entry {
+  padding: 6px 8px;
+  background: var(--surface);
+}
+
 /* --- motion and small screens ----------------------------------------- */
 
 @media (prefers-reduced-motion: reduce) {
@@ -1372,5 +1533,13 @@ html.dialog-open body {
   .editor-column {
     border-right: 0;
     border-bottom: 1px solid var(--line);
+  }
+
+  .health-panel {
+    top: 12px;
+    right: 12px;
+    bottom: 12px;
+    left: 12px;
+    width: auto;
   }
 }

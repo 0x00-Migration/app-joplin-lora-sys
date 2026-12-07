@@ -325,6 +325,21 @@ const attachImage = async (args) => {
   }
 }
 
+// The page, not the action, decides what is on screen. A write that succeeded
+// must tell the open window to read again; one event per action keeps that
+// independent of how many items the action touched.
+function notifyDataChanged(reason) {
+  document.dispatchEvent(new CustomEvent('joplin:data-changed', { detail: { reason } }))
+}
+
+function mutating(reason, handler) {
+  return async (args, call) => {
+    const result = await handler(args, call)
+    if (result?.ok) notifyDataChanged(reason)
+    return result
+  }
+}
+
 export async function registerActions() {
   let actions
   try {
@@ -336,11 +351,11 @@ export async function registerActions() {
   }
   if (!actions || typeof actions.handle !== 'function') return false
   const handlers = {
-    create_notebook: createNotebook,
-    create_note: createNote,
-    update_note: updateNote,
-    tag_note: tagNote,
-    attach_image: attachImage,
+    create_notebook: mutating('create_notebook', createNotebook),
+    create_note: mutating('create_note', createNote),
+    update_note: mutating('update_note', updateNote),
+    tag_note: mutating('tag_note', tagNote),
+    attach_image: mutating('attach_image', attachImage),
     search_notes: searchNotes,
   }
   let registered = 0
