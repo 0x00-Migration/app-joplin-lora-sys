@@ -4,14 +4,16 @@ import { api, jsonRequest, uploadBytes } from './api.js'
 // local: an agent gets a stable EINVAL before a malformed value reaches the
 // backend, and every handler returns the same {ok, output} / {error} shape.
 
-const MAX_TITLE = 512
+const MAX_NOTEBOOK_TITLE = 200
+const MAX_NOTE_TITLE = 500
 const MAX_BODY = 5_000_000
 const MAX_TAG = 128
 const MAX_FILE_NAME = 255
 const MAX_QUERY = 200
+const MAX_ID = 512
 const MAX_IMAGE = 32 * 1024 * 1024
 const MAX_BASE64 = Math.ceil(MAX_IMAGE / 3) * 4
-const ALLOWED_MIME = /^(image\/|audio\/|video\/|text\/|application\/(pdf|zip|json|xml|x-joplin))/
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml']
 
 function invalid(message) {
   return { error: { code: 'EINVAL', message } }
@@ -98,18 +100,13 @@ const searchNotes = async (args) => {
 const createNotebook = async (args) => {
   const input = asObject(args)
   if (!input) return invalid('Arguments must be an object.')
-  const unknown = rejectUnknown(input, ['title', 'parentId'])
+  const unknown = rejectUnknown(input, ['title'])
   if (unknown) return unknown
-  const title = text(input, 'title', { required: true, max: MAX_TITLE })
+  const title = text(input, 'title', { required: true, max: MAX_NOTEBOOK_TITLE })
   if (title?.error) return title
-  const parentId = text(input, 'parentId', { max: MAX_TITLE })
-  if (parentId?.error) return parentId
   try {
-    const created = await api(
-      '/api/notebooks',
-      jsonRequest('POST', { title: title.trim(), parentId: parentId || '' }),
-    )
-    return success({ id: created.id, title: created.title, parentId: created.parentId || '' })
+    const created = await api('/api/notebooks', jsonRequest('POST', { title: title.trim() }))
+    return success({ id: created.id, title: created.title })
   } catch (error) {
     return failure(error)
   }
@@ -120,49 +117,49 @@ const createNote = async (args) => {
   if (!input) return invalid('Arguments must be an object.')
   const unknown = rejectUnknown(input, ['title', 'body', 'notebookId', 'notebookTitle', 'isTodo'])
   if (unknown) return unknown
-  const title = text(input, 'title', { required: true, max: MAX_TITLE })
+  const title = text(input, 'title', { required: true, max: MAX_NOTE_TITLE })
   if (title?.error) return title
   const body = text(input, 'body', { max: MAX_BODY })
   if (body?.error) return body
-  const notebookId = text(input, 'notebookId', { max: MAX_TITLE })
+  const notebookId = text(input, 'notebookId', { max: MAX_ID })
   if (notebookId?.error) return notebookId
-  const notebookTitle = text(input, 'notebookTitle', { max: MAX_TITLE })
+  const notebookTitle = text(input, 'notebookTitle', { max: MAX_NOTEBOOK_TITLE })
   if (notebookTitle?.error) return notebookTitle
   const isTodo = boolean(input, 'isTodo')
   if (isTodo?.error) return isTodo
 
   try {
-    let targetId = notebookId
-    if (targetId) {
-      const existing = await notebooks()
-      if (!existing.some((notebook) => notebook.id === targetId)) {
-        return { error: { code: 'ENOENT', message: 'Notebook not found.' } }
-      }
+    const existing = await notebooks()
+    let target = null
+    if (notebookId) {
+      target = existing.find((notebook) => notebook.id === notebookId)
+    } else if (notebookTitle !== undefined) {
+      const wanted = notebookTitle.trim().toLowerCase()
+      target = existing.find((notebook) => String(notebook.title).toLowerCase() === wanted)
     } else {
-      const existing = await notebooks()
-      const wanted = notebookTitle?.trim()
-      let notebook = wanted
-        ? existing.find((item) => item.title.toLowerCase() === wanted.toLowerCase())
-        : existing[0]
-      if (!notebook && wanted) {
-        notebook = await api('/api/notebooks', jsonRequest('POST', { title: wanted }))
+      target = existing[0]
+    }
+    if (!target) {
+      return {
+        error: {
+          code: 'ENOENT',
+          message: notebookId
+            ? 'Notebook not found.'
+            : 'No matching notebook exists. Create one first or pass its id.',
+        },
       }
-      if (!notebook) {
-        return { error: { code: 'ENOENT', message: 'No notebook exists. Pass notebookTitle to create one.' } }
-      }
-      targetId = notebook.id
     }
     const cleanTitle = title.trim()
     const created = await api(
       '/api/notes',
       jsonRequest('POST', {
-        notebookId: targetId,
+        notebookId: target.id,
         title: cleanTitle,
         body: body || '',
         isTodo: Boolean(isTodo),
       }),
     )
-    return success({ id: created.id, notebookId: targetId, title: cleanTitle })
+    return success({ id: created.id, notebookId: target.id, title: cleanTitle })
   } catch (error) {
     return failure(error)
   }
@@ -171,33 +168,29 @@ const createNote = async (args) => {
 const updateNote = async (args) => {
   const input = asObject(args)
   if (!input) return invalid('Arguments must be an object.')
-  const unknown = rejectUnknown(input, ['id', 'title', 'body', 'isTodo', 'todoCompleted', 'notebookId'])
+  const unknown = rejectUnknown(input, ['noteId', 'title', 'body', 'isTodo'])
   if (unknown) return unknown
-  const id = text(input, 'id', { required: true, max: MAX_TITLE })
-  if (id?.error) return id
-  const title = text(input, 'title', { max: MAX_TITLE })
+  const noteId = text(input, 'noteId', { required: true, max: MAX_ID })
+  if (noteId?.error) return noteId
+  const title = text(input, 'title', { max: MAX_NOTE_TITLE })
   if (title?.error) return title
   const body = text(input, 'body', { max: MAX_BODY })
   if (body?.error) return body
   const isTodo = boolean(input, 'isTodo')
   if (isTodo?.error) return isTodo
-  const todoCompleted = boolean(input, 'todoCompleted')
-  if (todoCompleted?.error) return todoCompleted
-  const notebookId = text(input, 'notebookId', { max: MAX_TITLE })
-  if (notebookId?.error) return notebookId
-  if (notebookId !== undefined && !notebookId.trim()) return invalid('notebookId must not be empty.')
 
   const payload = {}
   if (title !== undefined) payload.title = title
   if (body !== undefined) payload.body = body
   if (isTodo !== undefined) payload.isTodo = isTodo
-  if (todoCompleted !== undefined) payload.todoCompleted = todoCompleted
-  if (notebookId !== undefined) payload.notebookId = notebookId
-  if (!Object.keys(payload).length) return invalid('Provide at least one field to update.')
+  if (!Object.keys(payload).length) return invalid('Provide title, body, or isTodo to update.')
 
   try {
-    const updated = await api(`/api/notes/${encodeURIComponent(id)}`, jsonRequest('PATCH', payload))
-    return success({ id: updated.id })
+    await api(`/api/notes/${encodeURIComponent(noteId)}`, jsonRequest('PATCH', payload))
+    // The PATCH contract returns only the id, so read the stored values back
+    // instead of echoing what the caller sent.
+    const note = await api(`/api/notes/${encodeURIComponent(noteId)}`)
+    return success({ id: note.id, title: note.title || '', updatedTime: note.updatedTime || 0 })
   } catch (error) {
     return failure(error)
   }
@@ -206,31 +199,34 @@ const updateNote = async (args) => {
 const tagNote = async (args) => {
   const input = asObject(args)
   if (!input) return invalid('Arguments must be an object.')
-  const unknown = rejectUnknown(input, ['noteId', 'title', 'remove'])
+  const unknown = rejectUnknown(input, ['noteId', 'tag', 'action'])
   if (unknown) return unknown
-  const noteId = text(input, 'noteId', { required: true, max: MAX_TITLE })
+  const noteId = text(input, 'noteId', { required: true, max: MAX_ID })
   if (noteId?.error) return noteId
-  const title = text(input, 'title', { required: true, max: MAX_TAG })
-  if (title?.error) return title
-  const remove = boolean(input, 'remove')
-  if (remove?.error) return remove
+  const tag = text(input, 'tag', { required: true, max: MAX_TAG })
+  if (tag?.error) return tag
+  const action = input.action
+  if (action !== 'add' && action !== 'remove') {
+    return invalid('action must be "add" or "remove".')
+  }
+  const cleanTag = tag.trim()
 
   try {
-    if (!remove) {
-      const tag = await api(
+    if (action === 'add') {
+      const created = await api(
         `/api/notes/${encodeURIComponent(noteId)}/tags`,
-        jsonRequest('POST', { title: title.trim() }),
+        jsonRequest('POST', { title: cleanTag }),
       )
-      return success({ id: tag.id, title: tag.title, removed: false })
+      return success({ noteId, tag: created.title || cleanTag, tagged: true })
     }
     const tags = await api('/api/tags')
-    const wanted = title.trim().toLowerCase()
-    const tag = tags.find((item) => String(item.title).toLowerCase() === wanted)
-    if (!tag) return invalid(`Tag not found: ${title.trim()}`)
-    await api(`/api/notes/${encodeURIComponent(noteId)}/tags/${encodeURIComponent(tag.id)}`, {
+    const wanted = cleanTag.toLowerCase()
+    const found = tags.find((item) => String(item.title).toLowerCase() === wanted)
+    if (!found) return success({ noteId, tag: cleanTag, tagged: false })
+    await api(`/api/notes/${encodeURIComponent(noteId)}/tags/${encodeURIComponent(found.id)}`, {
       method: 'DELETE',
     })
-    return success({ id: tag.id, title: tag.title, removed: true })
+    return success({ noteId, tag: found.title || cleanTag, tagged: false })
   } catch (error) {
     return failure(error)
   }
@@ -264,27 +260,9 @@ function detectImageMime(bytes) {
   const head6 = ascii(bytes, 0, 6)
   if (head6 === 'GIF87a' || head6 === 'GIF89a') return 'image/gif'
   if (ascii(bytes, 0, 4) === 'RIFF' && ascii(bytes, 8, 4) === 'WEBP') return 'image/webp'
-  if (bytes.length >= 2 && bytes[0] === 0x42 && bytes[1] === 0x4d) return 'image/bmp'
-  if (
-    bytes.length >= 4 &&
-    ((bytes[0] === 0x49 && bytes[1] === 0x49 && bytes[2] === 0x2a && bytes[3] === 0) ||
-      (bytes[0] === 0x4d && bytes[1] === 0x4d && bytes[2] === 0 && bytes[3] === 0x2a))
-  ) {
-    return 'image/tiff'
-  }
-  if (bytes.length >= 12 && ascii(bytes, 4, 4) === 'ftyp') {
-    const brand = ascii(bytes, 8, 4)
-    if (brand === 'avif' || brand === 'avis') return 'image/avif'
-    if (brand === 'heic' || brand === 'heix' || brand === 'hevc' || brand === 'mif1') return 'image/heic'
-  }
-  if (bytes.length >= 4 && bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 1 && bytes[3] === 0) {
-    return 'image/x-icon'
-  }
-  if (bytes.length <= 1024 * 1024) {
-    const text = new TextDecoder().decode(bytes.subarray(0, Math.min(bytes.length, 4096))).trim()
-    if (/^<svg[\s>]/i.test(text) || (/^<\?xml/i.test(text) && /<svg[\s>]/i.test(text))) {
-      return 'image/svg+xml'
-    }
+  const text = new TextDecoder().decode(bytes.subarray(0, 4096)).replace(/^﻿/, '').trimStart()
+  if (/^<svg[\s>]/i.test(text) || (/^<\?xml/i.test(text) && /<svg[\s>]/i.test(text))) {
+    return 'image/svg+xml'
   }
   return null
 }
@@ -301,12 +279,17 @@ function decodeBase64(value) {
 const attachImage = async (args) => {
   const input = asObject(args)
   if (!input) return invalid('Arguments must be an object.')
-  const unknown = rejectUnknown(input, ['noteId', 'fileName', 'dataBase64'])
+  const unknown = rejectUnknown(input, ['noteId', 'fileName', 'mimeType', 'dataBase64'])
   if (unknown) return unknown
-  const noteId = text(input, 'noteId', { required: true, max: MAX_TITLE })
+  const noteId = text(input, 'noteId', { required: true, max: MAX_ID })
   if (noteId?.error) return noteId
   const fileName = text(input, 'fileName', { required: true, max: MAX_FILE_NAME })
   if (fileName?.error) return fileName
+  const mimeType = text(input, 'mimeType', { required: true, max: 64 })
+  if (mimeType?.error) return mimeType
+  if (!IMAGE_TYPES.includes(mimeType)) {
+    return invalid(`mimeType must be one of: ${IMAGE_TYPES.join(', ')}.`)
+  }
   const dataBase64 = text(input, 'dataBase64', { required: true })
   if (dataBase64?.error) return dataBase64
 
@@ -323,14 +306,20 @@ const attachImage = async (args) => {
     return invalid('dataBase64 must be valid base64.')
   }
   if (bytes.byteLength > MAX_IMAGE) return invalid('Image is larger than 32 MiB.')
-  const mime = detectImageMime(bytes)
-  if (!mime || !ALLOWED_MIME.test(mime) || !mime.startsWith('image/')) {
-    return invalid('The data is not a supported image format.')
+  const detected = detectImageMime(bytes)
+  if (!detected) return invalid('The data is not an image.')
+  if (detected !== mimeType) {
+    return invalid(`mimeType is ${mimeType}, but the data is ${detected}.`)
   }
 
   try {
-    const resource = await uploadBytes(noteId, bytes, fileName, mime, { timeout: 60000 })
-    return success({ id: resource.id, title: resource.title, mime: resource.mime, size: resource.size })
+    const resource = await uploadBytes(noteId, bytes, fileName, mimeType, { timeout: 60000 })
+    const label = fileName.replace(/[[\]]/g, '\\$&')
+    return success({
+      noteId,
+      resourceId: resource.id,
+      markdown: `![${label}](:/${resource.id})`,
+    })
   } catch (error) {
     return failure(error)
   }
@@ -360,7 +349,7 @@ export async function registerActions() {
       actions.handle(name, handler)
       registered += 1
     } catch (error) {
-      // A stale acde.config.jsonc may not list every handler yet. The others
+      // A runtime may expose fewer actions than this build expects. The rest
       // must still register so the app stays usable.
       console.error(`Could not register action ${name}`, error)
     }
