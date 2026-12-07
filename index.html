@@ -144,7 +144,7 @@
               <div class="skeleton-row short"></div>
               <div class="skeleton-row"></div>
             </div>
-            <div class="pane-empty" id="notebooks-empty" hidden>
+            <div class="pane-empty" id="notebooks-empty" data-testid="notebooks-empty" hidden>
               <h3 data-i18n="notebooks.emptyTitle">No notebooks yet</h3>
               <p data-i18n="notebooks.emptyBody">Create a notebook to start writing.</p>
               <button
@@ -157,7 +157,7 @@
                 Create notebook
               </button>
             </div>
-            <div class="pane-error" id="notebooks-error" hidden>
+            <div class="pane-error" id="notebooks-error" data-testid="notebooks-error" hidden>
               <p id="notebooks-error-text"></p>
               <button class="button small" id="notebooks-retry" data-testid="notebooks-retry" type="button">
                 <span data-i18n="common.retry">Retry</span>
@@ -188,7 +188,7 @@
               </button>
             </div>
           </div>
-          <div class="search-summary" id="search-summary" hidden>
+          <div class="search-summary" id="search-summary" data-testid="search-summary" hidden>
             <span id="search-summary-text"></span>
             <button class="link-button" id="search-summary-clear" type="button" data-i18n="search.clearAction">
               Clear search
@@ -201,12 +201,12 @@
               <div class="skeleton-row"></div>
               <div class="skeleton-row short"></div>
             </div>
-            <div class="pane-empty" id="notes-empty" hidden>
+            <div class="pane-empty" id="notes-empty" data-testid="notes-empty" hidden>
               <h3 id="notes-empty-title"></h3>
               <p id="notes-empty-body"></p>
               <button class="button primary" id="notes-empty-action" data-testid="notes-empty-action" type="button"></button>
             </div>
-            <div class="pane-error" id="notes-error" hidden>
+            <div class="pane-error" id="notes-error" data-testid="notes-error" hidden>
               <p id="notes-error-text"></p>
               <button class="button small" id="notes-retry" data-testid="notes-retry" type="button">
                 <span data-i18n="common.retry">Retry</span>
