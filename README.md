@@ -44,7 +44,7 @@ Build a package with `acdev build`; the result is `.acde/`. The package includes
 
 ```bash
 scripts/engine-smoke.sh      # real engine: init, CRUD, tags, attachment, search, export
-node --test tests/engine      # engine protocol tests
+node --test 'tests/engine/*.test.mjs'  # engine protocol tests
 bun test tests/backend        # HTTP API tests
 acdev test                    # page E2E
 ```

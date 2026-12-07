@@ -105,23 +105,15 @@ serializes every call through a queue. The backend relies on these properties:
 - `joplin@3.7` `Tag.addNoteTagByTitle` returns the NoteTag join row, not the
   tag. `POST /api/notes/:id/tags` re-reads the note and returns the tag's own
   `{id,title}`.
-- The host copies an upload to a timestamped temporary file, so Joplin derives a
-  title such as `1796618396475-pixel.png`. The upload response is normalized to
-  the client's `x-file-name`; `GET /api/notes/:id` still reports the engine's
-  stored title.
+- The host stores the client's file name as the resource title, so a restart
+  keeps the name the user chose.
 
-## Known engine blocker (2026-12-07)
+## Engine fixes this branch depends on
 
-`GET /api/notes` and `GET /api/stats` fail because the host reads
-`require('@joplin/lib/registry').default`, while `@joplin/lib@3.7` exports the
-singleton as `reg`. Both engine handlers fail with:
-
-```text
-EIO Cannot read properties of undefined (reading 'db')
-```
-
-The backend returns that as HTTP 500. The tests for both routes stay red until
-the engine stream fixes the host. Every other contract route passes.
+`GET /api/notes` and `GET /api/stats` pass against the engine host that reads
+the registry singleton as `reg`. The register bug that produced
+`EIO Cannot read properties of undefined (reading 'db')` is fixed in
+`engine/host.cjs`; see `docs/engine.md`.
 
 ## Tests
 
@@ -145,13 +137,11 @@ From a macOS checkout using the Linux test host:
 scripts/lab-run.sh bash -c 'timeout 90 "$HOME/.bun/bin/bun" test tests/backend'
 ```
 
-Last run on `acam-lab` (2026-12-07):
+Last run on `acam-lab` (2026-12-07), against the merged engine host:
 
 ```text
-39 pass
-2 fail
-112 expect() calls
-Ran 41 tests across 1 file. [2.44s]
+41 pass
+0 fail
+121 expect() calls
+Ran 41 tests across 1 file. [2.68s]
 ```
-
-The two failures are the engine blocker above.

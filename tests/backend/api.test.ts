@@ -338,7 +338,7 @@ test('concurrent writes stay serialized and all succeed', async () => {
 test('the backend restarts the engine after the host is killed', async () => {
 	const lock = join(dataRoot, 'profile', '.app-engine.lock')
 	expect(existsSync(lock)).toBe(true)
-	const pid = Number(readFileSync(lock, 'utf8').trim())
+	const pid = JSON.parse(readFileSync(lock, 'utf8')).pid as number
 	expect(pid).toBeGreaterThan(0)
 
 	process.kill(pid, 'SIGKILL')
@@ -362,9 +362,8 @@ test('no unhandled rejections reached the process', () => {
 	expect(unhandled).toEqual([])
 })
 
-// Resource routes run last: the known engine defect blocks the host after
-// resources.add, and a failing test must stay visible instead of hiding the
-// rest of the suite.
+// Resource routes run last so a crash there still leaves the rest of the
+// suite's results visible.
 test('POST /api/notes/:id/resources rejects a MIME type outside the allowlist', async () => {
 	const res = await call('POST', `/api/notes/${noteId}/resources`, {
 		body: '<h1>no</h1>',
