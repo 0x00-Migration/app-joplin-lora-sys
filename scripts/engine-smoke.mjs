@@ -96,9 +96,15 @@ const png = Buffer.from(
 )
 
 const checks = []
-function stage(name) {
+let currentStage = 'startup'
+let lastCompletedStage = null
+async function callStage(op, args = {}) {
   // Progress goes to stderr so the final JSON on stdout stays machine-readable.
-  console.error(`engine-smoke: ${name}`)
+  currentStage = op
+  console.error(`engine-smoke: ${op}`)
+  const result = await call(op, args)
+  lastCompletedStage = op
+  return result
 }
 function check(name, condition, detail = '') {
   checks.push({ name, ok: Boolean(condition), detail })
@@ -106,28 +112,23 @@ function check(name, condition, detail = '') {
 }
 
 try {
-  stage('init')
-  const init = await call('init', { profileDir: profile })
+  const init = await callStage('init', { profileDir: profile })
   check('init', init.appVersion === '3.7.1', init.appVersion)
 
-  stage('notebooks.create')
-  const notebook = await call('notebooks.create', { title: 'Smoke notebook' })
+  const notebook = await callStage('notebooks.create', { title: 'Smoke notebook' })
   check('notebook create', notebook.id)
 
-  stage('notes.create')
-  const note = await call('notes.create', {
+  const note = await callStage('notes.create', {
     notebookId: notebook.id,
     title: 'Smoke note',
     body: '# Smoke\n\nEngine body.',
   })
   check('note create', note.id)
 
-  stage('tags.add')
-  const tag = await call('tags.add', { noteId: note.id, title: 'smoke' })
+  const tag = await callStage('tags.add', { noteId: note.id, title: 'smoke' })
   check('tag add', tag.id && tag.title === 'smoke', JSON.stringify(tag))
 
-  stage('resources.add')
-  const resource = await call('resources.add', {
+  const resource = await callStage('resources.add', {
     noteId: note.id,
     fileName: 'pixel.png',
     mime: 'image/png',
@@ -135,30 +136,24 @@ try {
   })
   check('resource add', resource.id && resource.title === 'pixel.png', JSON.stringify(resource))
 
-  stage('resources.file')
-  const resourceFile = await call('resources.file', { id: resource.id })
+  const resourceFile = await callStage('resources.file', { id: resource.id })
   check('resource file', existsSync(resourceFile.file) && statSync(resourceFile.file).size === png.length)
 
-  stage('notes.get')
-  const loaded = await call('notes.get', { id: note.id })
+  const loaded = await callStage('notes.get', { id: note.id })
   check('note body', loaded.body.includes('Engine body.'))
   check('note tag', loaded.tags.some((item) => item.title === 'smoke'))
   check('note resource', loaded.resources.some((item) => item.id === resource.id))
 
-  stage('notes.list')
-  const found = await call('notes.list', { query: 'Engine body' })
+  const found = await callStage('notes.list', { query: 'Engine body' })
   check('search', found.items.some((item) => item.id === note.id), String(found.total))
 
-  stage('export.jex')
-  const exported = await call('export.jex', { targetDir: exportDir })
+  const exported = await callStage('export.jex', { targetDir: exportDir })
   check('export', existsSync(exported.file) && exported.size > 0, String(exported.size))
 
-  stage('stats')
-  const counts = await call('stats')
+  const counts = await callStage('stats')
   check('stats', counts.notes === 1 && counts.notebooks === 1 && counts.resources === 1, JSON.stringify(counts))
 
-  stage('shutdown')
-  await call('shutdown')
+  await callStage('shutdown')
   await stopChild()
 
   check('stdout protocol', protocolViolations.length === 0, protocolViolations.join(' | '))
@@ -170,6 +165,8 @@ try {
     console.error(JSON.stringify({
       ok: false,
       error: error.message,
+      stage: currentStage,
+      lastCompletedStage,
       stderr: stderr.slice(-4000),
       protocolViolations,
       checks,
