@@ -1,6 +1,6 @@
 # New features plan
 
-Status: proposed. Implementation starts after the project owner approves this list.
+Status: approved by the project owner on 2026-12-07. All four features are in scope.
 
 The four features are local, offline, and read-only. They use the Joplin profile the app already owns; they add no network call, no account, and no new write path. Each one answers a question that the pinned upstream Joplin does not answer in its core.
 
@@ -56,10 +56,11 @@ The desktop app shows tags and note counts. It does not report link health, atta
 
 ## Delivery shape
 
-- One backend module `src/backend/health/` computes all four reports from the engine host, so the page and the tests use the same code.
+- Engine protocol gains four read-only operations: `audit.links`, `audit.attachments`, `audit.tags`, `audit.duplicates`. The host computes each report from the profile it already owns and returns JSON with no paths.
+- The backend exposes them at `GET /api/audit/links`, `/api/audit/attachments`, `/api/audit/tags`, `/api/audit/duplicates` and returns the engine data unchanged.
 - One "Health" view in the page shows four sections with counts and lists. Opening a listed note uses the normal editor.
 - All four are read-only. No cleanup or delete action ships in this scope.
-- Tests: a fixture builder plus one test per feature at the backend level, and one semantic E2E pass over the Health view.
+- Tests: a fixture builder plus one engine test per feature, a backend test per route, and one semantic E2E pass over the Health view.
 
 ## Risks
 
@@ -69,4 +70,4 @@ The desktop app shows tags and note counts. It does not report link health, atta
 
 ## Approval
 
-Owner approval is required before implementation. Planned answer: approve all four, or name replacements.
+Approved by the project owner on 2026-12-07: all four, as specified.

@@ -55,7 +55,13 @@ Failure:
 | `resources.delete` | `{id}` | `{deleted:true}` |
 | `export.jex` | `{targetDir,notebookId?}` | `{file,size}` |
 | `stats` | `{}` | `{notebooks,notes,tags,resources,dbBytes}` |
+| `audit.links` | `{}` | `{checkedNotes,broken:[{noteId,title,targetId,targetType,reason}],total}` |
+| `audit.attachments` | `{}` | `{resources,missing,mismatched,orphaned,items:[{id,title,problem}]}` |
+| `audit.tags` | `{}` | `{tags:[{id,title,noteCount}],untagged,unused}` |
+| `audit.duplicates` | `{}` | `{groups:[{hash,noteIds,titles}],duplicateNotes,total}` |
 | `shutdown` | `{}` | `{ok:true}` |
+
+The four `audit.*` operations are read-only. They never write to the profile and return no filesystem paths. `docs/new-features-plan.md` defines each report.
 
 The host returns `notes.get.body` as Markdown. The page renders Markdown; the host is the only place that touches Joplin models.
 
@@ -89,6 +95,10 @@ Same-origin, JSON unless stated. Every response uses:
 | POST | `/api/export` | `{format:"jex",notebookId?}` | `{file,size}`; `file` is a bare name, never a path |
 | GET | `/api/export/:file` | — | bytes; `content-type`, `content-disposition` |
 | GET | `/api/stats` | — | `stats` |
+| GET | `/api/audit/links` | — | `audit.links` |
+| GET | `/api/audit/attachments` | — | `audit.attachments` |
+| GET | `/api/audit/tags` | — | `audit.tags` |
+| GET | `/api/audit/duplicates` | — | `audit.duplicates` |
 
 Errors map `EINVAL` to 400, `ENOENT` to 404, `ECONFLICT` to 409, everything else to 500. `EUNSUPPORTED` is 405 with an `Allow` header.
 
