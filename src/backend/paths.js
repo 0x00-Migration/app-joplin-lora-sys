@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 export function dataDir() {
@@ -19,6 +19,14 @@ export function exportsDir() {
 	return dir
 }
 
+// In the bundle the engine sits next to server.js; in the repository it sits
+// at the project root. Tests import this module directly, so both must work.
 export function engineRoot() {
-	return join(import.meta.dir, '..', 'engine')
+	const here = import.meta.dir
+	const candidates = [
+		join(here, 'engine'),
+		join(here, '..', '..', 'engine'),
+		join(process.cwd(), 'engine'),
+	]
+	return candidates.find((candidate) => existsSync(join(candidate, 'host.cjs'))) || candidates[0]
 }
