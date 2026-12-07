@@ -53,7 +53,7 @@ Failure:
 | `resources.add` | `{noteId,fileName,mime,base64?}` or `{noteId,filePath}` | `{id,title,mime,size}` |
 | `resources.file` | `{id}` | `{file,title,mime,size}` (`file` is an absolute path readable only by the backend) |
 | `resources.delete` | `{id}` | `{deleted:true}` |
-| `export.jex` | `{targetDir}` | `{file,size}` |
+| `export.jex` | `{targetDir,notebookId?}` | `{file,size}` |
 | `stats` | `{}` | `{notebooks,notes,tags,resources,dbBytes}` |
 | `shutdown` | `{}` | `{ok:true}` |
 
@@ -70,14 +70,14 @@ Same-origin, JSON unless stated. Every response uses:
 
 | Method | Path | Body / query | Data |
 | --- | --- | --- | --- |
-| GET | `/api/health` | — | `{engine:{state,version},stats?}` |
+| GET | `/api/health` | — | `{engine:{state,version,error?},stats?}` |
 | GET | `/api/notebooks` | — | `[notebook]` |
 | POST | `/api/notebooks` | `{title,parentId?}` | `notebook` |
 | PATCH | `/api/notebooks/:id` | `{title?,parentId?}` | `notebook` |
 | DELETE | `/api/notebooks/:id` | — | `{deleted:true}` |
 | GET | `/api/notes` | `notebookId?,query?,limit?,offset?` | `{items,total}` |
 | POST | `/api/notes` | `{notebookId,title?,body?,isTodo?}` | `{id}` |
-| GET | `/api/notes/:id` | — | `note` |
+| GET | `/api/notes/:id` | — | `note`; resource entries omit the internal `file` path |
 | PATCH | `/api/notes/:id` | `{title?,body?,isTodo?,todoCompleted?,notebookId?}` | `{id}` |
 | DELETE | `/api/notes/:id` | `?permanent=1` | `{deleted:true}` |
 | GET | `/api/tags` | — | `[tag]` |
@@ -86,12 +86,13 @@ Same-origin, JSON unless stated. Every response uses:
 | POST | `/api/notes/:id/resources` | raw bytes; headers `x-file-name`, `content-type` | `resource` |
 | GET | `/api/resources/:id` | — | bytes; `content-type`, `content-disposition` |
 | DELETE | `/api/resources/:id` | — | `{deleted:true}` |
-| POST | `/api/export` | `{format:"jex"}` | `{file,size}` |
+| POST | `/api/export` | `{format:"jex",notebookId?}` | `{file,size}`; `file` is a bare name, never a path |
+| GET | `/api/export/:file` | — | bytes; `content-type`, `content-disposition` |
 | GET | `/api/stats` | — | `stats` |
 
-Errors map `EINVAL` to 400, `ENOENT` to 404, `ECONFLICT` to 409, everything else to 500.
+Errors map `EINVAL` to 400, `ENOENT` to 404, `ECONFLICT` to 409, everything else to 500. `EUNSUPPORTED` is 405 with an `Allow` header.
 
-Uploads are capped at 32 MiB. Accepted types: images, PDF, audio, video, plain text, Markdown, ZIP. Reject other types with `EINVAL`.
+JSON bodies are capped at 6 MiB; uploads at 32 MiB. Accepted upload types: images, PDF, audio, video, plain text, Markdown, ZIP. Reject other types with `EINVAL`. Field limits: title 512 characters, body 5,000,000 characters, tag 128, uploaded file name 255.
 
 ## 4. Data layout
 
