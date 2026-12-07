@@ -3,20 +3,497 @@
   <head>
     <meta charset="utf-8" />
     <meta name="color-scheme" content="light dark" />
-    <title>My App</title>
-    <style>
-      :root { color-scheme: light dark }
-      body { margin: 0; padding: 32px; font: 15px/1.5 system-ui, sans-serif; color: #1f1d26; background: #f6f5fa }
-      h1 { margin: 0 0 8px; font-size: 22px }
-      @media (prefers-color-scheme: dark) {
-        body { color: #e8e6f0; background: #1f1d26 }
-      }
-    </style>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Joplin</title>
+    <link rel="stylesheet" href="./src/frontend/app.css" />
   </head>
   <body>
-    <h1>My App</h1>
-    <p data-i18n="intro"></p>
-    <p id="status"></p>
-    <script type="module" src="./src/main.js"></script>
+    <a class="skip-link" href="#editor-pane" data-i18n="a11y.skip">Skip to editor</a>
+
+    <div class="app" id="app" data-state="loading" data-engine="starting">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">J</span>
+          <h1>Joplin</h1>
+        </div>
+
+        <form class="search" id="search-form" role="search">
+          <svg class="icon search-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="11" cy="11" r="6"></circle>
+            <path d="M16 16l4 4"></path>
+          </svg>
+          <label class="sr-only" for="search" data-i18n="search.label">Search notes</label>
+          <input
+            id="search"
+            data-testid="search"
+            type="search"
+            autocomplete="off"
+            maxlength="200"
+            data-i18n-placeholder="search.placeholder"
+          />
+          <button
+            class="icon-button"
+            id="search-clear"
+            data-testid="search-clear"
+            type="button"
+            hidden
+            data-i18n-aria-label="search.clear"
+            data-i18n-title="search.clear"
+          >
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18"></path>
+            </svg>
+          </button>
+          <button
+            class="icon-button search-submit"
+            type="submit"
+            data-i18n-aria-label="search.submit"
+            data-i18n-title="search.submit"
+          >
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="11" cy="11" r="6"></circle>
+              <path d="M16 16l4 4"></path>
+            </svg>
+          </button>
+        </form>
+
+        <div class="topbar-actions">
+          <button class="button primary" id="new-note" data-testid="new-note" type="button">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 5v14M5 12h14"></path>
+            </svg>
+            <span data-i18n="notes.new">New note</span>
+          </button>
+          <button
+            class="button"
+            id="health"
+            data-testid="health"
+            type="button"
+            aria-controls="health-panel"
+            aria-expanded="false"
+          >
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 12h4l2.5-6 5 12 2.5-6h4"></path>
+            </svg>
+            <span data-i18n="health.action">Health</span>
+          </button>
+          <button class="button" id="export" data-testid="export" type="button">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 4v10M8 10l4 4 4-4M5 19h14"></path>
+            </svg>
+            <span data-i18n="export.action">Export</span>
+          </button>
+          <label class="language">
+            <span class="sr-only" data-i18n="language.label">Language</span>
+            <select id="language" data-testid="language">
+              <option value="en">English</option>
+              <option value="zh">中文</option>
+            </select>
+          </label>
+        </div>
+      </header>
+
+      <div class="engine-banner" id="engine-banner" data-testid="engine-banner" role="status" aria-live="polite" hidden>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 3l9 17H3L12 3z"></path>
+          <path d="M12 9v5M12 17h.01"></path>
+        </svg>
+        <span id="engine-banner-text"></span>
+        <button class="button small" id="engine-retry" data-testid="engine-retry" type="button">
+          <span data-i18n="engine.retry">Restart engine</span>
+        </button>
+      </div>
+
+      <div class="columns">
+        <aside class="pane notebooks" aria-labelledby="notebooks-heading">
+          <div class="pane-head">
+            <div class="pane-title">
+              <h2 id="notebooks-heading" data-i18n="notebooks.title">Notebooks</h2>
+              <span class="count" id="notebooks-count"></span>
+            </div>
+            <div class="pane-actions">
+              <button
+                class="icon-button"
+                id="new-notebook"
+                data-testid="new-notebook"
+                type="button"
+                data-i18n-aria-label="notebooks.new"
+                data-i18n-title="notebooks.new"
+              >
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14"></path>
+                </svg>
+              </button>
+              <button
+                class="icon-button"
+                id="rename-notebook"
+                data-testid="rename-notebook"
+                type="button"
+                data-i18n-aria-label="notebooks.rename"
+                data-i18n-title="notebooks.rename"
+              >
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 20h4L18 10l-4-4L4 16v4z"></path>
+                  <path d="M13.5 6.5l4 4"></path>
+                </svg>
+              </button>
+              <button
+                class="icon-button danger"
+                id="delete-notebook"
+                data-testid="delete-notebook"
+                type="button"
+                data-i18n-aria-label="notebooks.delete"
+                data-i18n-title="notebooks.delete"
+              >
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13"></path>
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div class="pane-body">
+            <div class="skeleton-list" id="notebooks-loading" hidden aria-hidden="true">
+              <div class="skeleton-row"></div>
+              <div class="skeleton-row short"></div>
+              <div class="skeleton-row"></div>
+            </div>
+            <div class="pane-empty" id="notebooks-empty" data-testid="notebooks-empty" hidden>
+              <h3 data-i18n="notebooks.emptyTitle">No notebooks yet</h3>
+              <p data-i18n="notebooks.emptyBody">Create a notebook to start writing.</p>
+              <button
+                class="button primary"
+                id="notebooks-empty-action"
+                data-testid="notebooks-empty-action"
+                type="button"
+                data-i18n="notebooks.emptyAction"
+              >
+                Create notebook
+              </button>
+            </div>
+            <div class="pane-error" id="notebooks-error" data-testid="notebooks-error" hidden>
+              <p id="notebooks-error-text"></p>
+              <button class="button small" id="notebooks-retry" data-testid="notebooks-retry" type="button">
+                <span data-i18n="common.retry">Retry</span>
+              </button>
+            </div>
+            <ul class="list" id="notebook-list" data-testid="notebook-list" role="list" aria-labelledby="notebooks-heading"></ul>
+          </div>
+        </aside>
+
+        <section class="pane notes" aria-labelledby="notes-heading">
+          <div class="pane-head">
+            <div class="pane-title">
+              <h2 id="notes-heading" data-i18n="notes.title">Notes</h2>
+              <span class="count" id="notes-count"></span>
+            </div>
+            <div class="pane-actions">
+              <button
+                class="icon-button"
+                id="new-note-list"
+                data-testid="new-note-list"
+                type="button"
+                data-i18n-aria-label="notes.new"
+                data-i18n-title="notes.new"
+              >
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14"></path>
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div class="search-summary" id="search-summary" data-testid="search-summary" hidden>
+            <span id="search-summary-text"></span>
+            <button class="link-button" id="search-summary-clear" type="button" data-i18n="search.clearAction">
+              Clear search
+            </button>
+          </div>
+          <div class="pane-body">
+            <div class="skeleton-list" id="notes-loading" hidden aria-hidden="true">
+              <div class="skeleton-row"></div>
+              <div class="skeleton-row short"></div>
+              <div class="skeleton-row"></div>
+              <div class="skeleton-row short"></div>
+            </div>
+            <div class="pane-empty" id="notes-empty" data-testid="notes-empty" hidden>
+              <h3 id="notes-empty-title"></h3>
+              <p id="notes-empty-body"></p>
+              <button class="button primary" id="notes-empty-action" data-testid="notes-empty-action" type="button"></button>
+            </div>
+            <div class="pane-error" id="notes-error" data-testid="notes-error" hidden>
+              <p id="notes-error-text"></p>
+              <button class="button small" id="notes-retry" data-testid="notes-retry" type="button">
+                <span data-i18n="common.retry">Retry</span>
+              </button>
+            </div>
+            <ul class="list" id="note-list" data-testid="note-list" role="list" aria-labelledby="notes-heading"></ul>
+          </div>
+        </section>
+
+        <main class="pane editor" id="editor-pane" aria-labelledby="editor-heading" tabindex="-1">
+          <h2 class="sr-only" id="editor-heading" data-i18n="editor.title">Note editor</h2>
+
+          <div class="editor-empty" id="editor-empty">
+            <div class="empty-art" aria-hidden="true">
+              <svg class="icon" viewBox="0 0 24 24">
+                <path d="M6 3h8l4 4v14H6z"></path>
+                <path d="M14 3v5h5M9 13h6M9 17h6"></path>
+              </svg>
+            </div>
+            <h3 data-i18n="editor.noSelectionTitle">Nothing selected</h3>
+            <p data-i18n="editor.noSelectionBody">Choose a note from the list, or create a new one.</p>
+            <button class="button primary" id="empty-new-note" data-testid="empty-new-note" type="button">
+              <span data-i18n="notes.new">New note</span>
+            </button>
+          </div>
+
+          <div class="editor-loading" id="editor-loading" hidden>
+            <div class="skeleton-line wide"></div>
+            <div class="skeleton-line"></div>
+            <div class="skeleton-line short"></div>
+          </div>
+
+          <div class="pane-error editor-error" id="editor-error" hidden>
+            <p id="editor-error-text"></p>
+            <button class="button small" id="editor-retry" data-testid="editor-retry" type="button">
+              <span data-i18n="common.retry">Retry</span>
+            </button>
+          </div>
+
+          <div class="editor-shell" id="editor-shell" hidden>
+            <div class="note-head">
+              <label class="sr-only" for="note-title" data-i18n="note.titleLabel">Title</label>
+              <input
+                class="note-title"
+                id="note-title"
+                data-testid="note-title"
+                type="text"
+                maxlength="512"
+                autocomplete="off"
+                data-i18n-placeholder="note.titlePlaceholder"
+              />
+              <div class="note-meta">
+                <span class="muted small" id="note-time"></span>
+                <span class="save-state" id="save-state" data-testid="save-state" role="status" aria-live="polite"></span>
+                <button class="link-button" id="save-retry" data-testid="save-retry" type="button" hidden>
+                  <span data-i18n="note.saveRetry">Retry save</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="note-tools">
+              <button
+                class="toggle"
+                id="todo-toggle"
+                data-testid="todo-toggle"
+                type="button"
+                aria-pressed="false"
+                data-i18n-aria-label="note.todoToggle"
+              >
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="4" y="4" width="16" height="16" rx="3"></rect>
+                  <path d="M8 12l3 3 5-6"></path>
+                </svg>
+                <span data-i18n="note.todoToggle">To-do note</span>
+              </button>
+              <label class="check" id="todo-completed-wrap" hidden>
+                <input id="todo-completed" data-testid="todo-completed" type="checkbox" />
+                <span data-i18n="note.completedLabel">Completed</span>
+              </label>
+              <span class="toolbar-sep" aria-hidden="true"></span>
+              <button class="button small ghost" id="attach" data-testid="attach" type="button">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M8.5 12.5l6-6a3 3 0 014.2 4.2l-8 8a5 5 0 01-7-7l7.5-7.5"></path>
+                </svg>
+                <span data-i18n="note.attach">Attach file</span>
+              </button>
+              <button class="button small ghost danger" id="delete-note" data-testid="delete-note" type="button">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13"></path>
+                </svg>
+                <span data-i18n="note.delete">Delete note</span>
+              </button>
+              <input id="file-input" data-testid="file-input" type="file" multiple hidden />
+            </div>
+
+            <div class="editor-body" id="editor-body" data-testid="editor-body">
+              <div class="editor-column">
+                <label class="sr-only" for="note-body" data-i18n="editor.bodyLabel">Note body</label>
+                <textarea id="note-body" data-testid="note-body" spellcheck="true"></textarea>
+              </div>
+              <section class="preview" aria-labelledby="preview-heading">
+                <h3 id="preview-heading" data-i18n="editor.preview">Preview</h3>
+                <div class="preview-content" id="preview" data-testid="preview"></div>
+              </section>
+              <div class="drop-overlay" id="drop-overlay" hidden>
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 16V4M8 8l4-4 4 4M5 20h14"></path>
+                </svg>
+                <span data-i18n="note.dropHint">Drop files to attach</span>
+              </div>
+            </div>
+
+            <div class="note-extra">
+              <section class="extra-block" aria-labelledby="tags-heading">
+                <h3 id="tags-heading" data-i18n="tags.title">Tags</h3>
+                <ul class="chips" id="tag-list" data-testid="tag-list"></ul>
+                <p class="muted small" id="tags-empty" data-i18n="tags.empty">No tags yet.</p>
+                <form class="inline-form" id="tag-form" data-testid="tag-form">
+                  <label class="sr-only" for="tag-input" data-i18n="tags.placeholder">Add a tag</label>
+                  <input
+                    id="tag-input"
+                    data-testid="tag-input"
+                    type="text"
+                    maxlength="128"
+                    autocomplete="off"
+                    data-i18n-placeholder="tags.placeholder"
+                  />
+                  <button class="button small" id="tag-submit" data-testid="tag-submit" type="submit">
+                    <span data-i18n="tags.add">Add</span>
+                  </button>
+                </form>
+              </section>
+
+              <section class="extra-block" aria-labelledby="attachments-heading">
+                <h3 id="attachments-heading" data-i18n="attachments.title">Attachments</h3>
+                <ul class="resources" id="resource-list" data-testid="resource-list"></ul>
+                <p class="muted small" id="resources-empty" data-i18n="attachments.empty">No attachments yet.</p>
+              </section>
+            </div>
+          </div>
+        </main>
+      </div>
+
+      <footer class="statusbar">
+        <span class="engine-status" id="engine-status" data-testid="engine-status" role="status" aria-live="polite"></span>
+        <span class="statusbar-spacer"></span>
+        <span class="message" id="message" data-testid="message" role="status" aria-live="polite" aria-atomic="true"></span>
+        <button
+          class="icon-button tiny"
+          id="message-dismiss"
+          data-testid="message-dismiss"
+          type="button"
+          hidden
+          data-i18n-aria-label="status.dismiss"
+          data-i18n-title="status.dismiss"
+        >
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18"></path>
+          </svg>
+        </button>
+      </footer>
+    </div>
+
+    <aside
+      class="health-panel"
+      id="health-panel"
+      data-testid="health-panel"
+      role="region"
+      aria-labelledby="health-heading"
+      hidden
+    >
+      <div class="health-head">
+        <h2 id="health-heading" tabindex="-1" data-i18n="health.title">Health</h2>
+        <button
+          class="icon-button"
+          id="health-close"
+          data-testid="health-close"
+          type="button"
+          data-i18n-aria-label="health.close"
+          data-i18n-title="health.close"
+        >
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18"></path>
+          </svg>
+        </button>
+      </div>
+      <div class="health-body">
+        <section class="health-section" id="health-links" aria-labelledby="health-links-heading">
+          <div class="health-section-head">
+            <h3 id="health-links-heading" data-i18n="health.links.title">Broken links</h3>
+            <button
+              class="button small"
+              id="health-links-retry"
+              type="button"
+              data-audit-retry="links"
+              data-i18n="common.retry"
+              hidden
+            >
+              Retry
+            </button>
+          </div>
+          <p class="health-summary" id="health-links-summary" hidden></p>
+          <p class="health-loading" id="health-links-loading" data-i18n="health.loading">Checking…</p>
+          <p class="health-error" id="health-links-error" role="alert" hidden></p>
+          <p class="health-clean" id="health-links-empty" hidden></p>
+          <ul class="health-list" id="health-links-list" hidden></ul>
+        </section>
+
+        <section class="health-section" id="health-attachments" aria-labelledby="health-attachments-heading">
+          <div class="health-section-head">
+            <h3 id="health-attachments-heading" data-i18n="health.attachments.title">Attachments</h3>
+            <button
+              class="button small"
+              id="health-attachments-retry"
+              type="button"
+              data-audit-retry="attachments"
+              data-i18n="common.retry"
+              hidden
+            >
+              Retry
+            </button>
+          </div>
+          <p class="health-summary" id="health-attachments-summary" hidden></p>
+          <p class="health-loading" id="health-attachments-loading" data-i18n="health.loading">Checking…</p>
+          <p class="health-error" id="health-attachments-error" role="alert" hidden></p>
+          <p class="health-clean" id="health-attachments-empty" hidden></p>
+          <ul class="health-list" id="health-attachments-list" hidden></ul>
+        </section>
+
+        <section class="health-section" id="health-tags" aria-labelledby="health-tags-heading">
+          <div class="health-section-head">
+            <h3 id="health-tags-heading" data-i18n="health.tags.title">Tags</h3>
+            <button
+              class="button small"
+              id="health-tags-retry"
+              type="button"
+              data-audit-retry="tags"
+              data-i18n="common.retry"
+              hidden
+            >
+              Retry
+            </button>
+          </div>
+          <p class="health-summary" id="health-tags-summary" hidden></p>
+          <p class="health-loading" id="health-tags-loading" data-i18n="health.loading">Checking…</p>
+          <p class="health-error" id="health-tags-error" role="alert" hidden></p>
+          <p class="health-clean" id="health-tags-empty" hidden></p>
+          <ul class="health-list" id="health-tags-list" hidden></ul>
+        </section>
+
+        <section class="health-section" id="health-duplicates" aria-labelledby="health-duplicates-heading">
+          <div class="health-section-head">
+            <h3 id="health-duplicates-heading" data-i18n="health.duplicates.title">Duplicates</h3>
+            <button
+              class="button small"
+              id="health-duplicates-retry"
+              type="button"
+              data-audit-retry="duplicates"
+              data-i18n="common.retry"
+              hidden
+            >
+              Retry
+            </button>
+          </div>
+          <p class="health-summary" id="health-duplicates-summary" hidden></p>
+          <p class="health-loading" id="health-duplicates-loading" data-i18n="health.loading">Checking…</p>
+          <p class="health-error" id="health-duplicates-error" role="alert" hidden></p>
+          <p class="health-clean" id="health-duplicates-empty" hidden></p>
+          <ul class="health-list" id="health-duplicates-list" hidden></ul>
+        </section>
+      </div>
+    </aside>
+
+    <div id="dialog-root"></div>
+    <script type="module" src="./src/frontend/main.js"></script>
   </body>
 </html>

@@ -1,2 +1,6 @@
 node_modules/
 .acde/
+.data/
+engine/runtime/
+docs/evidence/*.png
+docs/evidence/*.webm

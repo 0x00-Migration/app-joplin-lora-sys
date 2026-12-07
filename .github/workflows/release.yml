@@ -1,0 +1,57 @@
+name: Release
+
+# Tag pushes only. Pull requests and branch pushes never reach this workflow.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+env:
+  ACDEV_VERSION: 1.2.3
+  ACDEV_DIST: https://dl.0x00.community/agentcomputer/acdev
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - name: Install acdev
+        run: |
+          curl -fsSL "$ACDEV_DIST/install.sh" | sh -s -- --version "$ACDEV_VERSION" --no-modify-path
+          echo "$HOME/.acdev/bin" >> "$GITHUB_PATH"
+      - run: acdev --version
+      - run: bun install --frozen-lockfile
+      - name: Fetch engine runtime
+        run: scripts/fetch-runtime.sh
+      - name: Engine smoke test
+        run: scripts/engine-smoke.sh
+      - name: Engine protocol tests
+        run: engine/runtime/node/bin/node --test tests/engine/host.test.mjs
+      - name: Backend API tests
+        run: bun test tests/backend
+      - run: acdev check --platform linux
+      - name: Build package
+        run: acdev build
+      - name: Package the release asset
+        run: |
+          asset="joplin-${GITHUB_REF_NAME}.acde.tar.gz"
+          tar --sort=name --mtime='UTC 2026-01-01' --owner=0 --group=0 --numeric-owner \
+            -czf "$asset" -C .acde .
+          sha256sum "$asset" > SHA256SUMS
+          cat SHA256SUMS
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "joplin-${GITHUB_REF_NAME}.acde.tar.gz" SHA256SUMS \
+            --title "Joplin for Dopame OS $GITHUB_REF_NAME" \
+            --notes-file CHANGELOG.md \
+            --verify-tag

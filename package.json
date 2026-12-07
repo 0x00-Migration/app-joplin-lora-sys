@@ -1,14 +1,17 @@
 {
-  "name": "my-app",
+  "name": "app-joplin-lora-sys",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "acdev dev",
     "build": "acdev build",
-    "check": "acdev check"
+    "check": "acdev check",
+    "engine:fetch": "scripts/fetch-runtime.sh",
+    "engine:smoke": "scripts/engine-smoke.sh",
+    "test": "node --test tests/engine/*.test.mjs"
   },
   "devDependencies": {
-    "@acde/api": "file:./.acde-sdk"
+    "@acde/api": "https://pkgs.dopame.ai/acdev/1.2.3/acde-api-1.2.3.tar.gz"
   },
   "packageManager": "bun@1.4.5"
 }
