@@ -152,22 +152,17 @@ From a macOS checkout using the Linux test host:
 scripts/lab-run.sh bash -c 'timeout 90 "$HOME/.bun/bin/bun" test tests/backend'
 ```
 
-Last run on `acam-lab` (2026-12-07), against the merged engine host:
+Last run on `acam-lab` (2026-12-07), after the engine audit operations merged:
 
 ```text
-41 pass
-4 fail
-125 expect() calls
-Ran 45 tests across 1 file. [2.80s]
+45 pass
+0 fail
+195 expect() calls
+Ran 45 tests across 1 file. [2.76s]
 ```
 
-The four failures are the new audit route tests. The engine host in this branch
-has no `audit.*` handlers yet, so each route answers:
-
-```text
-/api/audit/links 500 {"ok":false,"error":{"code":"EUNSUPPORTED","message":"Unknown operation: audit.links"}}
-```
-
-The other three return the same `EUNSUPPORTED` with their own operation name.
-The tests are not skipped: they assert the contract shape and will pass when the
-engine host lands the four operations.
+An earlier run of the same file against the engine host without `audit.*`
+handlers failed the four audit tests with
+`500 {"code":"EUNSUPPORTED","message":"Unknown operation: audit.links"}`. The
+tests were never skipped or weakened; they turned green when the engine
+operations merged.
