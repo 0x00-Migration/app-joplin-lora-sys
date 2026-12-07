@@ -2,9 +2,10 @@
 
 Date: 2026-12-07
 Target: tier B, 65 / 65 under the official rubric.
-Delivery state: code complete, CI green, artifact installed three times in the
-guest. Merge, tag, and the published-package regression are waiting for owner
-authorization; nothing in this document was written before it was run.
+Delivery state: delivered. PR #1 merged as `3e33f58`, tagged `v1.0.0`, and the
+`Release` workflow published the package; the released asset was installed in
+three regression rounds on 2026-12-07. Nothing in this document was written
+before it was run.
 
 ## Score map
 
@@ -23,8 +24,8 @@ authorization; nothing in this document was written before it was run.
 | Reproducible CI | pass | Runs [47766371867](https://github.com/0x00-Migration/app-joplin-lora-sys/actions/runs/47766371867) and 47777487924 on `check.yml`, both success |
 | Artifact integrity | pass | `docs/core-acceptance.md`: 117,089,149 bytes, SHA-256 `21f9eb8d…` matches the artifact API digest |
 | Three-round install acceptance | pass | `docs/core-acceptance.md`: fresh install, close/reopen, reinstall; profile ids match UI and Action output |
-| Release workflow | present, not yet run | `release.yml` builds and tests on `v*` tags, publishes `tar.gz` with `SHA256SUMS` |
-| Published-package regression | pending tag | Runs after the tag; it needs owner authorization for merge and release |
+| Release workflow | pass | Run [47786006146](https://github.com/0x00-Migration/app-joplin-lora-sys/actions/runs/47786006146) on `v1.0.0`, success; release assets `joplin-v1.0.0.acde.tar.gz` and `SHA256SUMS` published |
+| Published-package regression | pass | `docs/core-acceptance.md`: asset 104,984,729 bytes, SHA-256 `cd0418ba…` matches the release record; three install rounds on the released package keep the profile |
 
 ## Test totals on the delivered code
 
@@ -42,5 +43,5 @@ authorization; nothing in this document was written before it was run.
   automated test.
 - Delete and failure paths for notebooks, notes, tags, and resources were not
   exercised in the guest.
-- The release artifact (tag build) has not been installed yet; that regression
-  belongs to the delivery step and is listed as pending above.
+- The published-package regression reused the profile from the CI-artifact
+  rounds; it proves an upgrade path, not a fresh install of the release asset.

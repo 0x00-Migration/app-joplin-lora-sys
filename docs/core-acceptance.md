@@ -101,7 +101,7 @@ Resulting tree:
 - text "已保存"
 ```
 
-Screenshot: `/tmp/joplin-evidence/round1-guest.png` (1280×800, captured with
+Screenshot: https://assets.lorasys.de5.net/temp/round1-guest-2026-12-07T08-47-17-473Z-7adbe72f2fe2.png (1280×800, captured with
 `acdev screen --session vm`).
 
 ## Round 2 — close, reopen, verify persistence
@@ -128,7 +128,7 @@ The Health panel was opened with `acdev act w4278190104.72 click` (button
 - text "0 组 · 0 条重复笔记"
 ```
 
-Screenshot: `/tmp/joplin-evidence/round2-guest.png`.
+Screenshot: https://assets.lorasys.de5.net/temp/round2-guest-2026-12-07T08-50-08-523Z-67dbcc9ecb0a.png.
 
 ## Round 3 — reinstall over the existing install
 
@@ -176,7 +176,36 @@ Both ids match the values the UI and the Action returned. The notebook created
 through the Action and the note created through the UI live in the same
 database, written only by `engine/host.cjs`.
 
-Screenshot: `/tmp/joplin-evidence/round3-guest.png`.
+Screenshot: https://assets.lorasys.de5.net/temp/round3-guest-2026-12-07T08-50-13-611Z-39d67f68ada6.png.
+
+## Published package regression — v1.0.0
+
+PR #1 was merged into `main` as `3e33f58` and tagged `v1.0.0`. The `Release`
+workflow run 47786006146 succeeded and published
+`joplin-v1.0.0.acde.tar.gz` (104,984,729 bytes) with `SHA256SUMS`. The asset was
+downloaded on `acam-lab` from the public release URL and verified:
+
+```
+$ sha256sum -c /tmp/SHA256SUMS
+joplin-v1.0.0.acde.tar.gz: 成功
+$ sha256sum /tmp/joplin-v1.0.0.acde.tar.gz
+cd0418ba074c657a8e6d0f1a1641b94551d0ee2ed948e4f86a12ce8e9c5a765c  /tmp/joplin-v1.0.0.acde.tar.gz
+```
+
+The digest matches the release asset record
+(`sha256:cd0418ba…`). These three rounds ran in the same guest on top of the
+profile created in rounds 1–3, so they also prove that installing the release
+package keeps an existing profile:
+
+1. Install and open: `acdev: ok: app-joplin-lora-sys (app joplin)`, the page
+   showed `2 个笔记本`, the note with its body, `已保存`, and `引擎已就绪`.
+   The Health panel reported the same four counts as round 3.
+   Screenshot: https://assets.lorasys.de5.net/temp/round4-guest-2026-12-07T09-09-29-910Z-530e015d97fd.png
+2. Close and reopen (window `w4278190107`): both notebooks and the note
+   persisted; `已保存` and the engine ready line were present.
+3. Reinstall the same release package (`25 ms`), reopen (`w4278190108`): data
+   and Health counts unchanged.
+   Screenshot: https://assets.lorasys.de5.net/temp/round6-guest-2026-12-07T09-09-36-515Z-7041b5e30944.png
 
 ## What these rounds do not prove
 
@@ -184,5 +213,5 @@ Screenshot: `/tmp/joplin-evidence/round3-guest.png`.
   rounds; both need a real click on a GTK dialog that exposes no AT-SPI nodes.
 - No delete, failure, or concurrent-writer path was exercised in these rounds.
 - The rounds used the `6f3c17c` artifact; the `88f727c` artifact was only
-  compared by digest (docs-only delta) and is installed once as regression after
-  the release build.
+  compared by digest (docs-only delta). The published `v1.0.0` package was
+  installed in three more rounds on the same guest, not on a virgin one.

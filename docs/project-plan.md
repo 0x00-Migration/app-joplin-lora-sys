@@ -21,7 +21,7 @@ Reproducible CI, artifact integrity, and three-round install acceptance are mand
 - [x] Headless `@joplin/lib` spike on `acam-lab`: init in 0.45 s; notebook, note, tag, resource, read-back all work.
 - [x] Pin upstream `v3.7.24` (`20301fdae662c52eae22ba6b2f008e83a00fd5bf`); tag verified against the commit.
 - [x] Contracts, runtime fetch, engine host, backend and page skeleton.
-- [ ] Bootstrap branch merged into `main` (PR open; merge waits for owner authorization).
+- [x] Bootstrap branch merged into `main`: PR #1, merge commit `3e33f58`.
 
 ## Phase 1 — Engine on the real client (critical path)
 
@@ -99,13 +99,17 @@ Done: `audit.*` engine operations, `/api/audit/*` routes, backend tests (45 pass
 - Download the real CI artifact, verify SHA-256 against the GitHub digest, and install it three times in a clean guest.
 - Record run id, artifact id, file manifest, and per-file hashes.
 
-Done: run 47766371867, artifact SHA-256 `21f9eb8d…` matches the API digest, three install rounds pass (`docs/core-acceptance.md`). The tag build and its published-package regression stay open until the release is authorized.
+Done: run 47766371867, artifact SHA-256 `21f9eb8d…` matches the API digest, three install rounds pass (`docs/core-acceptance.md`). The `v1.0.0` tag build and its three regression rounds are recorded in Phase 8.
 
 ## Phase 8 — Release
 
 - Tag `v1.0.0`; release notes from `CHANGELOG.md`; assets in GitHub Releases, not the repository.
 - Three complete regression rounds on the published package.
 - Formal delivery and freeze.
+
+Done: tag `v1.0.0` on `3e33f58`; Release run 47786006146 published
+`joplin-v1.0.0.acde.tar.gz` (SHA-256 `cd0418ba…`) and `SHA256SUMS`; three
+regression rounds on that asset pass (`docs/core-acceptance.md`).
 
 ## Workstreams
 
@@ -114,6 +118,6 @@ Done: run 47766371867, artifact SHA-256 `21f9eb8d…` matches the API digest, th
 | `joplin-engine-audit` | `feat/engine-audit` | `engine/`, `tests/engine/`, `docs/engine.md` | merged 2026-12-07: `audit.*` and the search title fix; 26 tests pass on `acam-lab` |
 | `joplin-backend-audit` | `feat/backend-audit` | `src/backend/`, `tests/backend/`, `docs/backend.md` | merged 2026-12-07: `/api/audit/*`; 45 tests pass on `acam-lab` |
 | `joplin-page-audit` | `feat/page-audit` | `index.html`, `src/frontend/`, `src/i18n.js`, `src/locales/`, `e2e/`, `docs/page.md` | merged 2026-12-07: Health view and Action refresh; 9 e2e pass on `acam-lab` |
-| coordinator | `feat/joplin-bootstrap` | docs, config, CI, VM acceptance, integration | active |
+| coordinator | `feat/joplin-bootstrap` | docs, config, CI, VM acceptance, integration | merged 2026-12-07 as `3e33f58`; tagged `v1.0.0` |
 
 Rules: one owner per path; no cross-worktree edits; contracts change only through the coordinator.
