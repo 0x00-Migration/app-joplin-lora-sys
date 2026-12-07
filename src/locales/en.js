@@ -100,7 +100,6 @@ export default {
   'engine.ready': 'Engine ready',
   'engine.readyVersion': 'Engine ready · Joplin {version}',
   'engine.error': 'Engine error',
-  'engine.offline': 'Engine is not responding',
   'engine.backendOffline': 'Cannot reach the app backend',
   'engine.errorDetail': 'Engine error: {message}',
   'engine.retry': 'Restart engine',

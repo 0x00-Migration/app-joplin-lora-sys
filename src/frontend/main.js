@@ -198,8 +198,9 @@ async function checkHealth() {
     }
     const engine = health?.engine || {}
     if (engine.state === 'ready') {
-      if (health.stats) applyEngine({ phase: 'ready', version: engine.version || '', message: '' })
-      else applyEngine({ phase: 'degraded', version: engine.version || '', message: engine.error || '' })
+      // stats is a convenience snapshot; a null value means that query failed,
+      // not that the engine is unusable.
+      applyEngine({ phase: 'ready', version: engine.version || '', message: '' })
     } else if (engine.state === 'starting') {
       applyEngine({ phase: 'starting', version: engine.version || '', message: '' })
       // The backend reports "starting" until something asks the engine to
@@ -221,9 +222,9 @@ async function checkHealth() {
 
 function applyEngine(next) {
   const previous = state.engine.phase
-  const wasDown = previous === 'error' || previous === 'backend-offline' || previous === 'degraded'
+  const wasDown = previous === 'error' || previous === 'backend-offline'
   state.engine = { ...state.engine, ...next }
-  const down = next.phase === 'error' || next.phase === 'backend-offline' || next.phase === 'degraded'
+  const down = next.phase === 'error' || next.phase === 'backend-offline'
   if (down && !state.loaded && state.notebooksStatus === 'loading') {
     // Without a first load there is no list to keep; show the reason instead
     // of a skeleton that will never finish.
@@ -1051,9 +1052,6 @@ function renderEngine() {
     tone = 'ok'
   } else if (phase === 'starting') {
     text = t('engine.starting')
-  } else if (phase === 'degraded') {
-    text = t('engine.offline')
-    tone = 'error'
   } else if (phase === 'backend-offline') {
     text = t('engine.backendOffline')
     tone = 'error'

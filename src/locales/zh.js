@@ -100,7 +100,6 @@ export default {
   'engine.ready': '引擎已就绪',
   'engine.readyVersion': '引擎已就绪 · Joplin {version}',
   'engine.error': '引擎出错',
-  'engine.offline': '引擎没有响应',
   'engine.backendOffline': '无法连接应用后端',
   'engine.errorDetail': '引擎出错：{message}',
   'engine.retry': '重启引擎',
