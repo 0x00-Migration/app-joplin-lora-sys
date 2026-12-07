@@ -4,97 +4,105 @@ Status values: `done`, `active`, `blocked`, `pending`.
 
 ## Score map
 
-| Area | Points | Owner stream |
-| --- | --- | --- |
-| Upstream engine runs independently in a real Dopame OS client, real DB and attachment operations | 30 | Engine |
-| Core features: notebooks, notes, Markdown editing, search, tags, attachments, import/export | 20 | Backend + Page |
-| Actions (at least 3, real client verification) | 5 | Page + Backend |
-| New features (4 audited, implemented) | 10 | Product |
-| Reproducible build and CI artifacts | 5 | CI |
-| Formal release and 3-round install acceptance | 10 | Release |
-| Total target | 65 | |
+Official target for tier B: 65 points.
 
-The exact rubric lives in the Star Hunter rules; re-check it before the release application.
+| Area | Points | Owner |
+| --- | --- | --- |
+| Base migration: upstream engine runs on Dopame OS, real database and attachments | 20 | Engine |
+| Butler semantic operations for the four core features | 10 | Page + VM E2E |
+| Butler Actions (at least four core capabilities) | 15 | Page + Backend |
+| Four audited new features | 20 | Backend + Page |
+| Total | 65 | |
+
+Reproducible CI, artifact integrity, and three-round install acceptance are mandatory delivery requirements; they are not extra points. Re-check the published rubric before the release application.
 
 ## Phase 0 — Bootstrap and feasibility
 
-Deliverable: a committed contract, a headless engine spike on Linux, and a running skeleton.
+- [x] Headless `@joplin/lib` spike on `acam-lab`: init in 0.45 s; notebook, note, tag, resource, read-back all work.
+- [x] Pin upstream `v3.7.24` (`20301fdae662c52eae22ba6b2f008e83a00fd5bf`); tag verified against the commit.
+- [x] Contracts, runtime fetch, engine host, backend and page skeleton.
+- [ ] Bootstrap branch merged into `main`.
 
-- [x] Engine feasibility spike on `acam-lab`: `joplin@3.7.1` installs in 23 s; headless `BaseApplication` creates a notebook, a note, and a tag and reads the body back in ~0.5 s.
-- [x] Pin upstream `v3.7.24` (`20301fdae662c52eae22ba6b2f008e83a00fd5bf`).
-- [ ] Bootstrap branch merged: config, contracts, backend skeleton, page skeleton, runtime fetch script, smoke test.
+## Phase 1 — Engine on the real client (critical path)
 
-Acceptance: `scripts/engine-smoke.sh` prints a JSON document with one notebook, one note, and one tag on Linux x64.
+Deliverable: the upstream engine runs headlessly inside the Dopame OS guest, against a real profile, and every core operation can be repeated.
 
-## Phase 1 — Engine host (critical path)
+- [x] Bundled Node 22.23.4 starts `@joplin/lib` 3.7.4 in the guest; `database.sqlite` with the full Joplin schema is created.
+- [ ] Note, notebook, tag, attachment, and search operations pass in the guest.
+- [ ] Native Joplin search (`SearchEngine`) with correct index updates, including Chinese.
+- [ ] Attachment bytes survive a host restart; resource files match the database.
+- [ ] Single-writer lock and stale-lock recovery proven on the guest.
 
-Deliverable: a production-grade `engine/host.js` and a reproducible runtime.
-
-- NDJSON protocol implemented for every operation in `docs/architecture.md`.
-- Attachment add/read/delete with real bytes and correct MIME.
-- Export to `.jex`; DB backup; stats.
-- Graceful shutdown, single-writer lock, crash restart from the backend.
-- Runtime fetch verifies Node and npm tarball checksums; prunes docs/tests/maps.
-
-Acceptance: `scripts/engine-smoke.sh` plus `tests/engine/host.test.mjs` pass from a clean runtime on `acam-lab`; a second process cannot write the same profile.
+Acceptance: `scripts/engine-smoke.sh` and `tests/engine` pass on `acam-lab`; a guest probe repeats the full operation set and records raw output. Nothing in the report may come from mocks.
 
 ## Phase 2 — Backend API
 
-Deliverable: `server.ts` exposing the contract, with the engine client.
+Deliverable: `server.ts` implements the HTTP contract in `docs/architecture.md`.
 
-- Spawn, readiness probe, request queue, timeout, restart, shutdown.
-- Validation, size limits, error mapping, upload streaming.
-- Static export download and health stats.
+- Spawn, readiness probe, serialized queue, timeout, restart, shutdown.
+- Validation, 32 MiB upload cap, MIME allowlist, error mapping.
+- Binary resource responses and JEX export.
 
-Acceptance: `tests/backend/api.test.ts` passes; `curl` health returns engine version and stats.
+Acceptance: `bun test tests/backend` passes on Linux against the real engine.
 
 ## Phase 3 — Page
 
-Deliverable: usable three-pane Joplin client.
+Deliverable: three-pane Joplin client.
 
-- Notebook tree, note list, Markdown editor with preview and save state.
-- Search, tags, to-dos, attachments, drag and drop.
-- Keyboard shortcuts, empty/error/loading states, semantic roles, accessible contrast.
-- i18n (English and Chinese).
+- Notebooks with counts, note list, Markdown editor with live preview and save state.
+- Search, tags, to-dos, attachments (picker, drag-and-drop, paste), export.
+- Loading, empty, error, and engine-down states; English and Chinese.
+- Keyboard access, labels, focus, contrast, reduced motion.
 
-Acceptance: `e2e/page.e2e.ts` drives create/edit/search/tag/attach/delete through the real UI; screenshots in the PR.
+Acceptance: `acdev test` passes; light and dark screenshots for empty and populated states; no `prompt()` or `confirm()`.
 
-## Phase 4 — Tests and docs
+## Phase 4 — Butler semantic E2E
 
-- Unit tests for host, backend, and page helpers.
-- E2E: minimal, core, attachments, export, persistence across restart.
-- Honest `docs/migration-audit.md`, `docs/core-acceptance.md`, `docs/final-acceptance.md`.
+Deliverable: `semantics.e2e.ts` drives the installed app in the real desktop session with `acdev inspect/query/act/screen --session vm`.
 
-## Phase 5 — Actions
+- One path per core feature: create notebook, create and edit a note, tag a note, attach an image, search.
+- No CSS ids, coordinates, DOM injection, or backend API calls as a substitute.
+- File-picker limits are recorded, not hidden.
 
-- Three Actions: `search_notes`, `create_note`, `export_notebook`.
-- Real-client verification with `acdev` 1.2.3 on `acam-lab`; evidence stored under `docs/evidence/`.
+## Phase 5 — Official Actions
+
+Deliverable: six Actions in `acde.config.jsonc`: `create_notebook`, `create_note`, `update_note`, `tag_note`, `attach_image`, `search_notes`.
+
+- Strict schemas; unknown fields and bad types rejected.
+- Real ids returned; results verified in the database and the UI.
+- Called with `acdev action joplin <name> '<json>' --session vm` through the system agent.
 
 ## Phase 6 — New features
 
-Four features, each with a migration value, not a toy:
+Four features from `docs/new-features-plan.md`, after owner approval:
 
-1. Offline full-text search index with ranked results (SQLite FTS is already in the engine; expose ranking and snippets).
-2. Markdown import folder → notebook tree, preserving attachments.
-3. Note history and restore from Joplin revisions.
-4. Encrypted local backup (`.jex` + checksum) with one-click restore.
+1. Link health check.
+2. Attachment integrity audit.
+3. Tag usage analysis.
+4. Duplicate note detection.
 
-Audit each against upstream Joplin behavior before implementation.
+Each has a fixture, a backend test, a UI path, and an acceptance entry.
 
-## Phase 7 — CI and release
+## Phase 7 — CI and artifact acceptance
 
-- `.github/workflows/check.yml`: build on ubuntu-24.04, fetch runtime, unit tests, artifact upload.
-- Tag `v1.0.0`, release notes, checksums.
-- Three install-acceptance rounds on a real Dopame OS client from the CI artifact.
-- Regression on the final package; freeze.
+- `check.yml`: build, fetch runtime, engine smoke, tests, artifact.
+- Integration job: backend and page E2E on Linux.
+- Download the real CI artifact, verify SHA-256 against the GitHub digest, and install it three times in a clean guest.
+- Record run id, artifact id, file manifest, and per-file hashes.
 
-## Parallel workstreams
+## Phase 8 — Release
 
-| Worktree | Branch | Owns | Depends on |
+- Tag `v1.0.0`; release notes from `CHANGELOG.md`; assets in GitHub Releases, not the repository.
+- Three complete regression rounds on the published package.
+- Formal delivery and freeze.
+
+## Workstreams
+
+| Worktree | Branch | Owns | Status |
 | --- | --- | --- | --- |
-| `engine` | `feat/engine-host` | `engine/`, `scripts/`, `src/backend/engine/`, `tests/engine/` | bootstrap contract |
-| `backend` | `feat/backend-api` | `server.ts`, `src/backend/` except `engine/`, `tests/backend/` | bootstrap contract |
-| `page` | `feat/frontend-ui` | `index.html`, `src/frontend/`, `src/i18n.js`, `src/locales/`, `e2e/page.e2e.ts` | bootstrap contract |
-| coordinator | `feat/joplin-bootstrap` | docs, config, CI, integration, acceptance | — |
+| `joplin-engine` | `feat/engine-host` | `engine/`, `scripts/*runtime*`, `scripts/engine-smoke.*`, `src/backend/engine/`, `tests/engine/`, `docs/engine.md` | active |
+| `joplin-backend` | `feat/backend-api` | `server.ts`, `src/backend/` except `engine/`, `tests/backend/`, `docs/backend.md` | active |
+| `joplin-page` | `feat/frontend-ui` | `index.html`, `src/frontend/`, `src/i18n.js`, `src/locales/`, `e2e/`, `docs/page.md` | active |
+| coordinator | `feat/joplin-bootstrap` | docs, config, CI, VM acceptance, integration | active |
 
 Rules: one owner per path; no cross-worktree edits; contracts change only through the coordinator.
