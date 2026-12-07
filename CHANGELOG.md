@@ -1,7 +1,18 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 — 2026-12-07
 
-- Bootstrap the migration: contracts, headless `@joplin/lib` host, Bun backend, three-pane page.
-- Fetch and verify the Node 22.23.4 + `joplin@3.7.1` runtime on Linux x86_64.
-- Run the engine in the real Dopame OS guest against a real Joplin database.
+- Headless `@joplin/lib` 3.7.4 host over NDJSON with a real Joplin profile,
+  single-writer lock, and stale-lock takeover.
+- Bun backend: notebooks, notes, tags, resources, search, JEX export, and the
+  four audit routes.
+- Three-pane page with live preview, save state, search, tags, attachments,
+  export, English and Chinese, and the Health view.
+- Six Butler Actions: `create_notebook`, `create_note`, `update_note`,
+  `tag_note`, `attach_image`, `search_notes`.
+- Four audited features: link health, attachment integrity, tag usage, and
+  duplicate note detection.
+- `check.yml` builds and tests on every push; `release.yml` builds the tagged
+  package with `SHA256SUMS`.
+- CI artifact verified by SHA-256 and installed in the Dopame OS guest in three
+  rounds; guest semantic operations and Actions recorded.
