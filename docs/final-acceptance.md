@@ -86,4 +86,5 @@ The artifact for the pre-audit commit `f085224` and the artifact for the audit
 merge `6875040` have the same 19,570 entries with the same names, CRC-32 values,
 and sizes. Their central-directory manifest SHA-256 is
 `5599009479f7477f083ae32edddc87d51272207eece304c8d58b432abc184f0c`, and both
-archives are 117,089,149 bytes. The audit changed no installed byte.
+archives are 117,089,149 bytes. Names, CRC-32 values, and sizes match for every
+entry, so the documentation change did not alter the packaged files.
