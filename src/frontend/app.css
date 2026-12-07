@@ -154,6 +154,7 @@ textarea {
 }
 
 .topbar {
+  grid-row: 1;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -369,6 +370,7 @@ textarea {
 /* --- engine banner ----------------------------------------------------- */
 
 .engine-banner {
+  grid-row: 2;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -398,6 +400,7 @@ textarea {
 /* --- panes ------------------------------------------------------------- */
 
 .columns {
+  grid-row: 3;
   display: grid;
   grid-template-columns: minmax(180px, 230px) minmax(220px, 310px) minmax(0, 1fr);
   min-height: 0;
@@ -434,8 +437,9 @@ textarea {
 
 .pane-title {
   display: flex;
-  align-items: baseline;
-  gap: 7px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
   min-width: 0;
 }
 
@@ -451,6 +455,7 @@ textarea {
   font-size: 12px;
   color: var(--text-faint);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .pane-actions {
@@ -1161,6 +1166,7 @@ li.task.done {
 /* --- statusbar --------------------------------------------------------- */
 
 .statusbar {
+  grid-row: 4;
   display: flex;
   align-items: center;
   gap: 10px;
