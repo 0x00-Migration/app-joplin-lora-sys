@@ -111,6 +111,21 @@ Done: tag `v1.0.0` on `3e33f58`; Release run 47786006146 published
 `joplin-v1.0.0.acde.tar.gz` (SHA-256 `cd0418ba…`) and `SHA256SUMS`; three
 regression rounds on that asset pass (`docs/core-acceptance.md`).
 
+## Phase 9 — Documentation audit and freeze
+
+Scope: delivery compliance only. No code, build, tag, or Release change.
+
+- Read the official Star Hunter rules, participant guide, and README template; do not treat this repository's `AGENTS.md` as official text.
+- Rewrite `README.md` to the official section order and cover the evidence the judges need.
+- Audit every component in the released archive: license text, attribution, source availability, distribution duty.
+- Check evidence consistency across README, CHANGELOG, acceptance docs, Release, CI artifact, and commit ids; never mark an unrun or skipped test as pass.
+- Add one fresh-profile run of the release package with two core-feature passes and six Actions.
+
+Done: README, `THIRD_PARTY_NOTICES.md`, `docs/license-audit.md`,
+`docs/core-acceptance.md`, and `docs/final-acceptance.md` updated by a docs-only
+PR; fresh-profile run passes on 2026-12-07. The freeze point is the `main` CI
+run for that PR's merge commit.
+
 ## Workstreams
 
 | Worktree | Branch | Owns | Status |
