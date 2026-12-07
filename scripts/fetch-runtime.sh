@@ -25,11 +25,11 @@ fi
 
 if [ "$current_node" != "v$NODE_VERSION" ]; then
   echo "fetch-runtime: downloading Node $NODE_VERSION"
-  curl -fsSL --retry 3 -o "$tmp/node.tar.xz" "$DIST/node-v$NODE_VERSION-linux-x64.tar.xz"
+  curl -fsSL --retry 3 -o "$tmp/node-v$NODE_VERSION-linux-x64.tar.xz" "$DIST/node-v$NODE_VERSION-linux-x64.tar.xz"
   curl -fsSL --retry 3 -o "$tmp/SHASUMS256.txt" "$DIST/SHASUMS256.txt"
   (cd "$tmp" && grep " node-v$NODE_VERSION-linux-x64.tar.xz\$" SHASUMS256.txt | sha256sum -c -)
   rm -rf "$RUNTIME/node"
-  tar -xJf "$tmp/node.tar.xz" -C "$RUNTIME"
+  tar -xJf "$tmp/node-v$NODE_VERSION-linux-x64.tar.xz" -C "$RUNTIME"
   mv "$RUNTIME/node-v$NODE_VERSION-linux-x64" "$RUNTIME/node"
 else
   echo "fetch-runtime: Node $NODE_VERSION already present"
