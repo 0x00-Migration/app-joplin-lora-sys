@@ -102,6 +102,31 @@ notebook, its note, the tag, and the attachment were all still there:
 - button "语义验收 1207 1 条笔记" in list "笔记本"
 ```
 
+## The committed harness
+
+`e2e/semantics.e2e.ts` performs the same operations through `acdev inspect` and
+`acdev act`. It runs only when the host has the guest, so a normal
+`acdev test e2e` reports it as skipped instead of pretending it ran.
+
+```bash
+ACDE_GUEST=1 bun test ./e2e/semantics.e2e.ts
+```
+
+```text
+(pass) guest semantic operations > creates a notebook and note, tags it, and finds it by search [8907.99ms]
+(pass) guest semantic operations > shows the four health reports from the engine [1057.32ms]
+(pass) guest semantic operations > actions answer and the open window refreshes without a reload [484.20ms]
+(pass) guest semantic operations > keeps the notebook after the app restarts [5315.07ms]
+
+ 4 pass
+ 0 fail
+ 7 expect() calls
+Ran 4 tests across 1 file. [15.77s]
+```
+
+A second run in the same guest passed again (4 pass, 0 fail, 15.76s). Without
+`ACDE_GUEST=1` the same file reports `0 pass, 4 skip, 0 fail` and exits 0.
+
 ## Screenshots
 
 Taken with `acdev screen --session vm`, kept on this machine, not committed:
@@ -118,6 +143,7 @@ Taken with `acdev screen --session vm`, kept on this machine, not committed:
   by the page e2e in the web runtime.
 - Deleting notes and notebooks through the UI, and every failure path, were not
   exercised in the guest this round.
-- These steps are a recorded manual run, not yet a committed test file.
+- The harness does not attach through the picker; it covers the five operations
+  in Phase 4 and the Actions path, not the native dialog.
 - No before/after screenshots or recording were captured for the Health view or
   the live refresh.
