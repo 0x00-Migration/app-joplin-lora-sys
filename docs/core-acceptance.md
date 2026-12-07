@@ -383,9 +383,9 @@ Screenshots: [after the notebook delete](https://assets.lorasys.de5.net/temp/del
 
 Screenshot: [after the concurrent calls](https://assets.lorasys.de5.net/temp/concurrency-ui-2026-12-07T12-10-33-116Z-eb24e645a9e6.png)
 
-This is an open defect in the delivered package: the action text promises a
-check that the code does not make. Fixing the code or the text needs a new
-build and Release.
+This was an open defect in the delivered package: the action text promised a
+check that the code did not make. It is fixed on `main`; the released `v1.0.0`
+package still has the old behavior, and the fix ships with the next build.
 
 ### Chinese file name
 
@@ -406,7 +406,28 @@ a second attachment appeared.
 
 Screenshot: [two mojibake attachments](https://assets.lorasys.de5.net/temp/zh-native-mojibake-2026-12-07T12-10-42-899Z-11bd6cecc44f.png)
 
-Fixing this needs an upload-encoding change, a new build, and a new Release.
+This was an application defect in the delivered package. It is fixed on `main`:
+the page sends a percent-encoded name and the backend decodes it. The released
+`v1.0.0` package still corrupts the name; the fix ships with the next build.
+
+### Fix verification — 2026-12-07
+
+Both fixes are on `main`. They were checked on `acam-lab` before merge:
+
+- `node --test tests/engine/host.test.mjs`: `27 pass, 0 fail`. The new case
+  creates a notebook, gets `ECONFLICT` for the same title under the same
+  parent, accepts the same title under another parent, and accepts the title
+  again after the first notebook is deleted.
+- `bun test tests/backend`: `47 pass, 0 fail`. The new cases upload
+  `中文图片测试.png` with a percent-encoded header and read the title back from
+  the note, and reject a header that fails to decode.
+- A build of this tree installed as `joplin-fix-test` in the guest attached
+  `中文图片测试.png` through the real picker. The note body, the image alt text,
+  the attachment link, and the attachment row all show `中文图片测试.png`. The
+  application id `joplin-fix-test`, its package, and its storage were removed
+  after the check; the released app was not touched.
+
+Screenshot: [after the fix](https://assets.lorasys.de5.net/temp/fix-after-2026-12-07T13-03-51-398Z-45d942b4dd10.png)
 
 ### Native file picker automation
 

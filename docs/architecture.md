@@ -39,7 +39,7 @@ Failure:
 | --- | --- | --- |
 | `init` | `{profileDir}` | `{appVersion, profileDir}` |
 | `notebooks.list` | `{}` | `[{id,title,parentId,noteCount}]` |
-| `notebooks.create` | `{title,parentId?}` | `{id,title,parentId}` |
+| `notebooks.create` | `{title,parentId?}` | `{id,title,parentId}`; `ECONFLICT` when a live notebook with this title exists under the same parent |
 | `notebooks.update` | `{id,title?,parentId?}` | `{id,title,parentId}` |
 | `notebooks.delete` | `{id}` | `{deleted:true}` |
 | `notes.list` | `{notebookId?,query?,limit?,offset?}` | `{items:[{id,title,notebookId,isTodo,todoCompleted,updatedTime}],total}` |
@@ -89,7 +89,7 @@ Same-origin, JSON unless stated. Every response uses:
 | GET | `/api/tags` | — | `[tag]` |
 | POST | `/api/notes/:id/tags` | `{title}` | `tag` |
 | DELETE | `/api/notes/:id/tags/:tagId` | — | `{removed:true}` |
-| POST | `/api/notes/:id/resources` | raw bytes; headers `x-file-name`, `content-type` | `resource` |
+| POST | `/api/notes/:id/resources` | raw bytes; headers `x-file-name` (percent-encoded UTF-8), `content-type` | `resource` |
 | GET | `/api/resources/:id` | — | bytes; `content-type`, `content-disposition` |
 | DELETE | `/api/resources/:id` | — | `{deleted:true}` |
 | POST | `/api/export` | `{format:"jex",notebookId?}` | `{file,size}`; `file` is a bare name, never a path |

@@ -802,6 +802,13 @@ async function notebooksCreate(args) {
 	if (isError(title)) return title
 	const parentId = asString(args?.parentId, 'parentId')
 	if (isError(parentId)) return parentId
+	// The action promises a failure on a duplicate title, and the engine handles
+	// one request at a time, so this check cannot race with a second create.
+	const siblings = await Folder.all()
+	const clash = siblings.find(
+		(folder) => !folder.deleted_time && folder.title === title && (folder.parent_id || '') === (parentId || ''),
+	)
+	if (clash) return fail('ECONFLICT', `A notebook titled "${title}" already exists here`)
 	const folder = await Folder.save({ title, parent_id: parentId || '' })
 	return { id: folder.id, title: folder.title, parentId: folder.parent_id || '' }
 }

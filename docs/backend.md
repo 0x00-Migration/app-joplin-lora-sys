@@ -33,7 +33,7 @@ bytes with their own `content-type` and `content-disposition` headers.
 | GET | `/api/tags` | — | `[{id,title,noteCount}]` |
 | POST | `/api/notes/:id/tags` | `{title}` | `{id,title}` |
 | DELETE | `/api/notes/:id/tags/:tagId` | — | `{removed:true}` |
-| POST | `/api/notes/:id/resources` | raw bytes; `content-type`, `x-file-name` | `{id,title,mime,size}` |
+| POST | `/api/notes/:id/resources` | raw bytes; `content-type`, `x-file-name` (percent-encoded UTF-8) | `{id,title,mime,size}` |
 | GET | `/api/resources/:id` | — | raw bytes |
 | DELETE | `/api/resources/:id` | — | `{deleted:true}` |
 | POST | `/api/export` | `{format:"jex",notebookId?}` | `{file,size}` |
@@ -60,8 +60,9 @@ should fold both into the contract.
   `text/markdown`, `text/x-markdown`, `application/pdf`, `application/zip`,
   `application/x-zip-compressed`. Parameters such as `; charset=utf-8` are
   ignored. Anything else is `EINVAL`.
-- Uploads require a non-empty `x-file-name` (at most 255 characters). Only its
-  basename is used.
+- Uploads require a non-empty `x-file-name` (at most 255 characters after
+  decoding). The name is percent-encoded UTF-8 because headers are Latin-1; a
+  value that does not decode is `EINVAL`. Only its basename is used.
 - `limit` and `offset` must be integers (`limit >= 1`, `offset >= 0`).
 - Unknown JSON fields are ignored. Wrong JSON types are `EINVAL`.
 
@@ -72,6 +73,7 @@ should fold both into the contract.
 | Validation failure, malformed JSON, body over a cap | 400 | `EINVAL` |
 | Unknown resource or note id from the engine | 404 | `ENOENT` |
 | Profile already locked | 409 | `ECONFLICT` |
+| Notebook title already used under the same parent | 409 | `ECONFLICT` |
 | Unknown route | 404 | `ENOENT` |
 | Known path, unsupported method | 405 | `EUNSUPPORTED` |
 | Any other engine failure, including timeouts | 500 | engine code or `EIO` |
@@ -152,13 +154,14 @@ From a macOS checkout using the Linux test host:
 scripts/lab-run.sh bash -c 'timeout 90 "$HOME/.bun/bin/bun" test tests/backend'
 ```
 
-Last run on `acam-lab` (2026-12-07), after the engine audit operations merged:
+Last run on `acam-lab` (2026-12-07), with the UTF-8 file-name and duplicate
+notebook cases:
 
 ```text
-45 pass
+47 pass
 0 fail
-195 expect() calls
-Ran 45 tests across 1 file. [2.76s]
+200 expect() calls
+Ran 47 tests across 1 file. [2.83s]
 ```
 
 An earlier run of the same file against the engine host without `audit.*`
