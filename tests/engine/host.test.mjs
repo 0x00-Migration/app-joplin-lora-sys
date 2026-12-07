@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -343,4 +343,233 @@ test('resource title survives a restart', { skip }, async () => {
     if (host) await host.stop()
     rmSync(base, { recursive: true, force: true })
   }
+})
+
+// Audit fixtures use their own profile so every count in a report is exact.
+async function withAuditFixture(t) {
+  const base = workdir()
+  const profile = join(base, 'profile')
+  const host = await startHost(root, profile)
+  t.after(async () => {
+    await host.stop()
+    rmSync(base, { recursive: true, force: true })
+  })
+  return { base, profile, host }
+}
+
+function profileSnapshot(dir, prefix = '') {
+  const entries = readdirSync(dir, { withFileTypes: true })
+  const output = []
+  for (const entry of entries) {
+    const relative = prefix ? `${prefix}/${entry.name}` : entry.name
+    const absolute = join(dir, entry.name)
+    if (entry.isDirectory()) {
+      output.push(`${relative}/`)
+      output.push(...profileSnapshot(absolute, relative))
+    } else if (entry.isFile()) {
+      output.push(`${relative}:${statSync(absolute).size}`)
+    }
+  }
+  return output.sort()
+}
+
+function* stringsIn(value) {
+  if (typeof value === 'string') {
+    yield value
+  } else if (Array.isArray(value)) {
+    for (const item of value) yield* stringsIn(item)
+  } else if (value && typeof value === 'object') {
+    for (const item of Object.values(value)) yield* stringsIn(item)
+  }
+}
+
+test('audit operations', { skip }, async (t) => {
+  const shared = {}
+
+  await t.test('audit.links reports missing note and resource targets', async (t) => {
+    const { host } = await withAuditFixture(t)
+    const notebook = await host.call('notebooks.create', { title: 'Links' })
+    const noteA = await host.call('notes.create', { notebookId: notebook.id, title: 'Links A', body: '' })
+    const noteB = await host.call('notes.create', { notebookId: notebook.id, title: 'Links B', body: '' })
+    await host.call('notes.create', { notebookId: notebook.id, title: 'Links C', body: 'no links here' })
+    const resource = await host.call('resources.add', {
+      noteId: noteA.id,
+      fileName: 'pixel.png',
+      mime: 'image/png',
+      base64: png.toString('base64'),
+    })
+    const missingNoteId = '0'.repeat(32)
+    const missingResourceId = 'f'.repeat(32)
+    await host.call('notes.update', {
+      id: noteA.id,
+      body: [
+        `[valid note](:/${noteB.id})`,
+        `[valid resource](:/${resource.id})`,
+        `![missing image](:/${missingResourceId})`,
+      ].join('\n'),
+    })
+    await host.call('notes.update', {
+      id: noteB.id,
+      body: `[missing note](:/${missingNoteId})`,
+    })
+
+    const result = await host.call('audit.links')
+    assert.equal(result.checkedNotes, 3)
+    assert.equal(result.total, 2)
+    assert.equal(result.broken.length, 2)
+    const byTarget = new Map(result.broken.map((item) => [item.targetId, item]))
+    assert.deepEqual(byTarget.get(missingNoteId), {
+      noteId: noteB.id,
+      title: 'Links B',
+      targetId: missingNoteId,
+      targetType: 'note',
+      reason: 'missing',
+    })
+    assert.deepEqual(byTarget.get(missingResourceId), {
+      noteId: noteA.id,
+      title: 'Links A',
+      targetId: missingResourceId,
+      targetType: 'resource',
+      reason: 'missing',
+    })
+  })
+
+  await t.test('audit.attachments reports missing, mismatched and orphan files', async (t) => {
+    const { host, profile } = await withAuditFixture(t)
+    const notebook = await host.call('notebooks.create', { title: 'Attachments' })
+    const note = await host.call('notes.create', { notebookId: notebook.id, title: 'Attachments note', body: '' })
+    const resources = []
+    for (const name of ['one.png', 'two.png', 'three.png']) {
+      resources.push(await host.call('resources.add', {
+        noteId: note.id,
+        fileName: name,
+        mime: 'image/png',
+        base64: png.toString('base64'),
+      }))
+    }
+    const files = []
+    for (const resource of resources) {
+      files.push((await host.call('resources.file', { id: resource.id })).file)
+    }
+    rmSync(files[0])
+    writeFileSync(files[1], Buffer.alloc(1))
+    const strayName = 'a'.repeat(32)
+    const stray = join(profile, 'resources', strayName)
+    writeFileSync(stray, 'stray')
+    t.after(() => rmSync(stray, { force: true }))
+
+    const result = await host.call('audit.attachments')
+    assert.equal(result.resources, 3)
+    assert.equal(result.missing, 1)
+    assert.equal(result.mismatched, 1)
+    assert.equal(result.orphaned, 1)
+    assert.equal(result.items.length, 3)
+    const problems = new Map(result.items.map((item) => [item.id, item.problem]))
+    assert.equal(problems.get(resources[0].id), 'missing_file')
+    assert.equal(problems.get(resources[1].id), 'size_mismatch')
+    assert.equal(problems.get(strayName), 'orphan_file')
+    assert.equal(result.items.find((item) => item.id === strayName).title, '')
+  })
+
+  await t.test('audit.tags counts usage, unused tags and untagged notes', async (t) => {
+    const { host } = await withAuditFixture(t)
+    const notebook = await host.call('notebooks.create', { title: 'Tags' })
+    const taggedBoth = await host.call('notes.create', { notebookId: notebook.id, title: 'Tagged both', body: '' })
+    const taggedOne = await host.call('notes.create', { notebookId: notebook.id, title: 'Tagged one', body: '' })
+    await host.call('notes.create', { notebookId: notebook.id, title: 'Untagged one', body: '' })
+    await host.call('notes.create', { notebookId: notebook.id, title: 'Untagged two', body: '' })
+
+    const alpha = await host.call('tags.add', { noteId: taggedBoth.id, title: 'Alpha' })
+    const beta = await host.call('tags.add', { noteId: taggedBoth.id, title: 'Beta' })
+    const gamma = await host.call('tags.add', { noteId: taggedBoth.id, title: 'Gamma' })
+    await host.call('tags.add', { noteId: taggedOne.id, title: 'Alpha' })
+    await host.call('tags.add', { noteId: taggedOne.id, title: 'Beta' })
+    // Removing the last link leaves the tag row behind, so Gamma is unused.
+    await host.call('tags.remove', { noteId: taggedBoth.id, tagId: gamma.id })
+
+    const result = await host.call('audit.tags')
+    assert.deepEqual(result.tags, [
+      { id: alpha.id, title: 'Alpha', noteCount: 2 },
+      { id: beta.id, title: 'Beta', noteCount: 2 },
+      { id: gamma.id, title: 'Gamma', noteCount: 0 },
+    ])
+    assert.equal(result.unused, 1)
+    assert.equal(result.untagged, 2)
+  })
+
+  await t.test('audit.duplicates groups notes with identical normalized content', async (t) => {
+    const { host } = await withAuditFixture(t)
+    const notebook = await host.call('notebooks.create', { title: 'Duplicates' })
+    const first = await host.call('notes.create', {
+      notebookId: notebook.id,
+      title: 'Duplicate Note',
+      body: 'Hello   World\nsecond   line',
+    })
+    const second = await host.call('notes.create', {
+      notebookId: notebook.id,
+      title: 'duplicate note',
+      body: 'hello world second line',
+    })
+    await host.call('notes.create', {
+      notebookId: notebook.id,
+      title: 'Different note',
+      body: 'hello world second line but different',
+    })
+
+    const result = await host.call('audit.duplicates')
+    assert.equal(result.total, 1)
+    assert.equal(result.duplicateNotes, 2)
+    assert.equal(result.groups.length, 1)
+    const group = result.groups[0]
+    assert.match(group.hash, /^[0-9a-f]{64}$/)
+    const expected = [
+      { id: first.id, title: 'Duplicate Note' },
+      { id: second.id, title: 'duplicate note' },
+    ].sort((a, b) => (a.id < b.id ? -1 : 1))
+    assert.deepEqual(group.noteIds, expected.map((note) => note.id))
+    assert.deepEqual(group.titles, expected.map((note) => note.title))
+  })
+
+  await t.test('audit operations leave the profile unchanged', async (t) => {
+    const { host, profile } = await withAuditFixture(t)
+    const notebook = await host.call('notebooks.create', { title: 'Read only' })
+    const note = await host.call('notes.create', {
+      notebookId: notebook.id,
+      title: 'Read only note',
+      body: `[missing](:/${'0'.repeat(32)})`,
+    })
+    await host.call('tags.add', { noteId: note.id, title: 'readonly' })
+    await host.call('resources.add', {
+      noteId: note.id,
+      fileName: 'readonly.png',
+      mime: 'image/png',
+      base64: png.toString('base64'),
+    })
+    // Drain pending search indexing, then let the one-shot startup timer fire
+    // so no background write can land between the two snapshots.
+    await host.call('notes.list', { query: 'readonly' })
+    await new Promise((resolve) => setTimeout(resolve, 11_000))
+
+    const statsBefore = await host.call('stats')
+    const filesBefore = profileSnapshot(profile)
+    shared.results = {
+      links: await host.call('audit.links'),
+      attachments: await host.call('audit.attachments'),
+      tags: await host.call('audit.tags'),
+      duplicates: await host.call('audit.duplicates'),
+    }
+    const statsAfter = await host.call('stats')
+    const filesAfter = profileSnapshot(profile)
+    assert.deepEqual(statsAfter, statsBefore)
+    assert.deepEqual(filesAfter, filesBefore)
+  })
+
+  await t.test('audit results contain no filesystem paths', async () => {
+    assert.ok(shared.results, 'read-only audit results exist')
+    for (const [name, result] of Object.entries(shared.results)) {
+      for (const value of stringsIn(result)) {
+        assert.equal(value.startsWith('/'), false, `${name} returned a path: ${value}`)
+      }
+    }
+  })
 })
