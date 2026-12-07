@@ -46,7 +46,7 @@ Build a package with `acdev build`; the result is `.acde/`. The package includes
 scripts/engine-smoke.sh      # real engine: init, CRUD, tags, attachment, search, export
 node --test 'tests/engine/*.test.mjs'  # engine protocol tests
 bun test tests/backend        # HTTP API tests
-acdev test                    # page E2E
+acdev test --workers 1       # page E2E (one worker; see docs/page.md)
 ```
 
 The desktop checks run on a Linux host with KVM and acdev 1.2.3. They install the built package in the Dopame OS guest and drive the real app. They are not faked or replaced by API calls.

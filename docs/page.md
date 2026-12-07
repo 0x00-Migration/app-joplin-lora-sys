@@ -134,28 +134,40 @@ Linux x64. They use semantic locators (`getByRole`, `getByText`, `getByLabel`), 
 CSS ids or coordinates.
 
 ```sh
-acdev test e2e --timeout 180000
+acdev test e2e --timeout 180000 --workers 1
 ```
 
-Last run on `acam-lab` (2026-12-07), branch `feat/page-audit` with `feat/joplin-bootstrap`
-merged:
+`--workers 1` is required on this host. With the default of two workers, two
+`acdev dev` copies stage into the same `~/.cache/acdev/dev/<name>-<hash>/test.next`
+at once and one of them fails with
+`ENOENT: no such file or directory, chmod '.../test.next/.../agents.js'`. The test
+that lost its dev server then asserts against a page whose backend socket is gone
+(`cannot connect to /run/user/992/acde/.../joplin/3000.sock`). This reproduced
+three times in a row on 2026-12-07 and never with one worker; it is a race in
+acdev 1.2.3's dev-copy staging, not in the app.
+
+Last run on `acam-lab` (2026-12-07), commit `6f3c17c`, three files, one worker:
 
 ```text
-e2e/screenshots.e2e.ts
-(pass) captures light and dark screenshots of the empty and populated states [15712.58ms]
+e2e/semantics.e2e.ts
+(skip) guest semantic operations > creates a notebook and note, tags it, and finds it by search
+(skip) guest semantic operations > shows the four health reports from the engine
+(skip) guest semantic operations > actions answer and the open window refreshes without a reload
+(skip) guest semantic operations > keeps the notebook after the app restarts
 
-e2e/page.e2e.ts
-(pass) creates a notebook and note, autosaves, searches, tags, and completes a to-do [13448.70ms]
-(pass) renames a notebook, exports it, and deletes the note and notebook [12017.62ms]
-(pass) attaches a file through the attach button [9237.32ms]
-(pass) refreshes the lists when an action reports a data change [8146.00ms]
-(pass) keeps unsaved editor text when an action refreshes the lists [9892.23ms]
-(pass) shows the four health reports and opens a duplicate note [12294.21ms]
-(pass) shows one health section error while the others still render [10199.44ms]
-(pass) shows the engine error state and recovers after the backend answers again [7160.27ms]
+ 0 pass
+ 4 skip
+ 0 fail
+Ran 4 tests across 1 file. [2.00ms]
 
-9 tests in 2 files: 9 passed, 0 failed
+acdev test: 9 tests in 3 files: 9 passed, 0 failed, 4 not run (skipped, todo, or not matched by -t)
 ```
+
+`e2e/semantics.e2e.ts` skips without `ACDE_GUEST=1`; it is the only file that
+drives the installed guest app (see `docs/evidence/semantic-e2e-guest.md`). The
+earlier 9/9 run on branch `feat/page-audit` used the same two page files at the
+default worker count and passed; the worker count is now explicit so a repeat
+does not depend on timing.
 
 `--vm` cannot run these files: they set the window size and `localStorage` through
 `test.use`, which a real guest window does not allow.
