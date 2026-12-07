@@ -105,7 +105,7 @@ Each has a fixture, a backend test, a UI path, and an acceptance entry.
 | --- | --- | --- | --- |
 | `joplin-engine-audit` | `feat/engine-audit` | `engine/`, `tests/engine/`, `docs/engine.md` | merged 2026-12-07: `audit.*` and the search title fix; 26 tests pass on `acam-lab` |
 | `joplin-backend-audit` | `feat/backend-audit` | `src/backend/`, `tests/backend/`, `docs/backend.md` | merged 2026-12-07: `/api/audit/*`; 45 tests pass on `acam-lab` |
-| `joplin-page-audit` | `feat/page-audit` | `index.html`, `src/frontend/`, `src/i18n.js`, `src/locales/`, `e2e/`, `docs/page.md` | active: Health view and Action refresh |
+| `joplin-page-audit` | `feat/page-audit` | `index.html`, `src/frontend/`, `src/i18n.js`, `src/locales/`, `e2e/`, `docs/page.md` | merged 2026-12-07: Health view and Action refresh; 9 e2e pass on `acam-lab` |
 | coordinator | `feat/joplin-bootstrap` | docs, config, CI, VM acceptance, integration | active |
 
 Rules: one owner per path; no cross-worktree edits; contracts change only through the coordinator.
