@@ -38,21 +38,49 @@ async function readJson(response) {
   return text ? JSON.parse(text) : null
 }
 
-export async function api(path, options = {}) {
-  const response = await fetch(path, options)
-  let body = null
+function timed(options, timeout) {
+  if (!timeout) return { options, done: () => {} }
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeout)
+  return {
+    options: { ...options, signal: controller.signal },
+    done: () => clearTimeout(timer),
+  }
+}
+
+function timeoutError() {
+  const error = new Error('The request timed out.')
+  error.code = 'ETIMEDOUT'
+  return error
+}
+
+async function call(path, options, timeout) {
+  const request = timed(options, timeout)
   try {
-    body = await readJson(response)
-  } catch {
-    body = null
-  }
-  if (!response.ok || body?.ok === false) {
-    const error = new Error(body?.error?.message || `HTTP ${response.status}`)
-    error.code = body?.error?.code || 'EIO'
-    error.status = response.status
+    const response = await fetch(path, request.options)
+    let body = null
+    try {
+      body = await readJson(response)
+    } catch {
+      body = null
+    }
+    if (!response.ok || body?.ok === false) {
+      const error = new Error(body?.error?.message || `HTTP ${response.status}`)
+      error.code = body?.error?.code || 'EIO'
+      error.status = response.status
+      throw error
+    }
+    return body?.data ?? body
+  } catch (error) {
+    if (error?.name === 'AbortError') throw timeoutError()
     throw error
+  } finally {
+    request.done()
   }
-  return body?.data ?? body
+}
+
+export async function api(path, options = {}, { timeout = 0 } = {}) {
+  return call(path, options, timeout)
 }
 
 export function jsonRequest(method, value) {
@@ -63,20 +91,22 @@ export function jsonRequest(method, value) {
   }
 }
 
-export async function uploadResource(noteId, file) {
-  const response = await fetch(`/api/notes/${encodeURIComponent(noteId)}/resources`, {
-    method: 'POST',
-    headers: {
-      'content-type': file.type || 'application/octet-stream',
-      'x-file-name': file.name,
+export async function uploadBytes(noteId, bytes, fileName, mime, { timeout = 0 } = {}) {
+  return call(
+    `/api/notes/${encodeURIComponent(noteId)}/resources`,
+    {
+      method: 'POST',
+      headers: {
+        'content-type': mime || 'application/octet-stream',
+        'x-file-name': fileName,
+      },
+      body: bytes,
     },
-    body: file,
-  })
-  const body = await readJson(response)
-  if (!response.ok || body?.ok === false) {
-    const error = new Error(body?.error?.message || `HTTP ${response.status}`)
-    error.code = body?.error?.code || 'EIO'
-    throw error
-  }
-  return body.data
+    timeout,
+  )
+}
+
+export async function uploadResource(noteId, file, { timeout = 0 } = {}) {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  return uploadBytes(noteId, bytes, file.name, file.type || 'application/octet-stream', { timeout })
 }
