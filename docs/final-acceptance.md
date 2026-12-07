@@ -23,8 +23,8 @@ no code, no tag, and no Release.
 
 | Check | State | Evidence |
 | --- | --- | --- |
-| Reproducible CI | pass | Latest `main` run [47787726088](https://github.com/0x00-Migration/app-joplin-lora-sys/actions/runs/47787726088) on `check.yml`, commit `f085224`, success; earlier runs 47766371867 and 47777487924 also success |
-| Artifact integrity | pass | `docs/core-acceptance.md`: 117,089,149 bytes, SHA-256 `21f9eb8d…` matches the artifact API digest; latest artifact `package-f08522465bba49783ea0f2048d83134f9bfba969`, 117,089,149 bytes, expires 2027-01-06 |
+| Reproducible CI | pass | Audit merge run [47802190825](https://github.com/0x00-Migration/app-joplin-lora-sys/actions/runs/47802190825) on `check.yml`, commit `6875040`, success; earlier runs 47787726088, 47766371867, and 47777487924 also success |
+| Artifact integrity | pass | `docs/core-acceptance.md`: 117,089,149 bytes, SHA-256 `21f9eb8d…` matches the artifact API digest; the artifact for commit `6875040` is `package-687504044a0210164d98269942ec94aaf68dfbf9`, 117,089,149 bytes, expires 2027-01-06 |
 | Three-round install acceptance | pass | `docs/core-acceptance.md`: fresh install, close/reopen, reinstall; profile ids match UI and Action output |
 | Release workflow | pass | Run [47786006146](https://github.com/0x00-Migration/app-joplin-lora-sys/actions/runs/47786006146) on `v1.0.0`, success; release assets `joplin-v1.0.0.acde.tar.gz` (104,984,729 bytes, SHA-256 `cd0418ba…`) and `SHA256SUMS` published |
 | Published-package regression | pass | `docs/core-acceptance.md`: three install rounds on the released package keep the profile |
@@ -81,3 +81,10 @@ the repository against them. It changed documentation only:
 The release package contains only `backend/`, `web/`, and `package.json`. The
 README, notices, and `docs/` are not build inputs, so this audit cannot change
 the installed files. The post-merge CI run on `main` is the freeze point.
+
+The artifact for the pre-audit commit `f085224` and the artifact for the audit
+merge `6875040` have the same 19,570 entries with the same names, CRC-32 values,
+and sizes. Their central-directory manifest SHA-256 is
+`5599009479f7477f083ae32edddc87d51272207eece304c8d58b432abc184f0c`, and both
+archives are 117,089,149 bytes. Names, CRC-32 values, and sizes match for every
+entry, so the documentation change did not alter the packaged files.
