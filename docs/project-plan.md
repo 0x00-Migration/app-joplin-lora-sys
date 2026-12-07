@@ -86,8 +86,10 @@ Each has a fixture, a backend test, a UI path, and an acceptance entry.
 
 ## Phase 7 — CI and artifact acceptance
 
-- `check.yml`: build, fetch runtime, engine smoke, tests, artifact.
-- Integration job: backend and page E2E on Linux.
+- `check.yml`: build, fetch runtime, engine smoke, engine and backend tests, artifact.
+- `release.yml`: tag-triggered build, tests, `tar.gz` asset plus `SHA256SUMS`, GitHub Release.
+- Workflow changes approved by the project owner on 2026-12-07: two test steps added to `check.yml`; `release.yml` added, triggered only by `v*` tags.
+- Integration job: backend and page E2E on Linux. The desktop part needs a self-hosted KVM runner; the same harness runs manually on `acam-lab` until one exists.
 - Download the real CI artifact, verify SHA-256 against the GitHub digest, and install it three times in a clean guest.
 - Record run id, artifact id, file manifest, and per-file hashes.
 

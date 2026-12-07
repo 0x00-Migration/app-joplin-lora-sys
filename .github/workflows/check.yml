@@ -37,6 +37,10 @@ jobs:
         run: scripts/fetch-runtime.sh
       - name: Engine smoke test
         run: scripts/engine-smoke.sh
+      - name: Engine protocol tests
+        run: engine/runtime/node/bin/node --test tests/engine/host.test.mjs
+      - name: Backend API tests
+        run: bun test tests/backend
       - run: acdev check --platform linux
       - run: acdev build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
