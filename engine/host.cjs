@@ -3,6 +3,7 @@
 // Joplin's models are the only writer of the profile database. This process is
 // spawned by the app backend and speaks newline-delimited JSON on stdio, so the
 // engine never opens a listening port and the page never touches the database.
+const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
 const readline = require('node:readline')
@@ -12,6 +13,13 @@ const APP_VERSION = '3.7.1'
 const MAX_LINE_BYTES = 64 * 1024 * 1024
 const MAX_RESOURCE_BYTES = 32 * 1024 * 1024
 const KNOWN_CODES = new Set(['EINVAL', 'ENOENT', 'ECONFLICT', 'EIO', 'EUNSUPPORTED'])
+
+// Joplin writes internal links as :/<id> and joplin://<id>. Ids are 32
+// lowercase hex characters.
+const LINK_PATTERN = /(?:joplin:\/\/|:\/)([0-9a-f]{32})(?![0-9a-fA-F])/g
+const IMAGE_LINK_PATTERN = /!\[[^\]]*\]\((?:joplin:\/\/|:\/)([0-9a-f]{32})(?![0-9a-fA-F])/g
+// A resource blob is <id> or <id>.<extension>; encrypted blobs use .crypted.
+const RESOURCE_FILE_PATTERN = /^([0-9a-f]{32})(?:\.[^/]*)?$/
 
 // Keep stdout for protocol frames only, including anything Joplin logs while
 // the modules are being loaded.
@@ -313,25 +321,33 @@ async function searchNotes(query, notebookId, limit, offset) {
 
 	const total = rows.length
 	const page = rows.slice(offset, offset + limit)
-	const bodies = new Map()
+	// The FTS row carries a normalized (lowercased) title. Load the real note
+	// fields for the page so the response keeps the title the note table holds.
+	const notesById = new Map()
 	const ids = page.map((row) => row.id).filter(Boolean)
 	if (ids.length) {
 		const records = await Note.modelSelectAll(
-			`SELECT id, body FROM notes WHERE deleted_time = 0 AND id IN (${Note.escapeIdsForSql(ids)})`,
+			`SELECT id, title, parent_id, is_todo, todo_completed, user_updated_time, updated_time, body
+				FROM notes WHERE deleted_time = 0 AND id IN (${Note.escapeIdsForSql(ids)})`,
 		)
-		for (const record of records) bodies.set(record.id, record.body || '')
+		for (const record of records) notesById.set(record.id, record)
 	}
 
 	return {
-		items: page.map((row) => ({
-			id: row.id,
-			title: row.title || '',
-			notebookId: row.parent_id || '',
-			isTodo: !!row.is_todo,
-			todoCompleted: !!row.todo_completed,
-			updatedTime: row.user_updated_time || row.updated_time || 0,
-			excerpt: excerpt(bodies.get(row.id) || '', query),
-		})),
+		items: page.map((row) => {
+			const note = notesById.get(row.id)
+			return {
+				id: row.id,
+				title: (note ? note.title : row.title) || '',
+				notebookId: (note ? note.parent_id : row.parent_id) || '',
+				isTodo: !!(note ? note.is_todo : row.is_todo),
+				todoCompleted: !!(note ? note.todo_completed : row.todo_completed),
+				updatedTime: note
+					? note.user_updated_time || note.updated_time || 0
+					: row.user_updated_time || row.updated_time || 0,
+				excerpt: excerpt(note ? note.body || '' : '', query),
+			}
+		}),
 		total,
 	}
 }
@@ -577,6 +593,209 @@ async function stats() {
 	}
 }
 
+// Audit reports are read-only. They issue SELECTs and stat the profile; they
+// never save a model and never return a filesystem path.
+
+async function selectIds(table, ids, where = '') {
+	const db = joplin.reg.db()
+	const found = new Set()
+	for (let index = 0; index < ids.length; index += 500) {
+		const chunk = ids.slice(index, index + 500)
+		const placeholders = chunk.map(() => '?').join(',')
+		const clause = where ? `${where} AND ` : ''
+		const rows = await db.selectAll(`SELECT id FROM ${table} WHERE ${clause}id IN (${placeholders})`, chunk)
+		for (const row of rows) found.add(row.id)
+	}
+	return found
+}
+
+async function auditLinks() {
+	const db = joplin.reg.db()
+	const notes = await db.selectAll('SELECT id, title, body FROM notes WHERE deleted_time = 0 ORDER BY id')
+
+	const occurrences = []
+	for (const note of notes) {
+		const body = note.body || ''
+		// Record where each image embed's URL begins, so a broken target inside
+		// ![alt](:/id) is classified as a resource rather than a note.
+		const imageStarts = new Set()
+		for (const match of body.matchAll(IMAGE_LINK_PATTERN)) {
+			imageStarts.add(match.index + match[0].lastIndexOf('(') + 1)
+		}
+		for (const match of body.matchAll(LINK_PATTERN)) {
+			occurrences.push({
+				noteId: note.id,
+				noteTitle: note.title || '',
+				targetId: match[1],
+				targetType: imageStarts.has(match.index) ? 'resource' : 'note',
+			})
+		}
+	}
+
+	const targetIds = [...new Set(occurrences.map((item) => item.targetId))]
+	const known = new Set()
+	if (targetIds.length) {
+		// The pinned schema has no `items` table. Type 1 (notes) and type 4
+		// (resources) are the live tables this resolver needs; resources are
+		// deleted permanently, so every resource row is live.
+		for (const id of await selectIds('notes', targetIds, 'deleted_time = 0')) known.add(id)
+		for (const id of await selectIds('resources', targetIds)) known.add(id)
+	}
+
+	const broken = occurrences
+		.filter((item) => !known.has(item.targetId))
+		.map((item) => ({
+			noteId: item.noteId,
+			title: item.noteTitle,
+			targetId: item.targetId,
+			targetType: item.targetType,
+			reason: 'missing',
+		}))
+
+	return { checkedNotes: notes.length, broken, total: broken.length }
+}
+
+async function auditAttachments() {
+	const db = joplin.reg.db()
+	const resources = await db.selectAll(
+		'SELECT id, title, size, file_extension FROM resources ORDER BY id',
+	)
+
+	const resourceDir = path.join(profileDir, 'resources')
+	const filesById = new Map()
+	let entries = []
+	try {
+		entries = fs.readdirSync(resourceDir, { withFileTypes: true })
+	} catch (error) {
+		if (error.code !== 'ENOENT') throw error
+	}
+	for (const entry of entries) {
+		if (!entry.isFile()) continue
+		const match = RESOURCE_FILE_PATTERN.exec(entry.name)
+		if (!match) continue
+		const names = filesById.get(match[1]) || []
+		names.push(entry.name)
+		filesById.set(match[1], names)
+	}
+
+	const items = []
+	let missing = 0
+	let mismatched = 0
+
+	for (const resource of resources) {
+		const names = filesById.get(resource.id) || []
+		if (!names.length) {
+			missing++
+			items.push({ id: resource.id, title: resource.title || '', problem: 'missing_file' })
+			continue
+		}
+
+		// Encrypted blobs are <id>.crypted and their size is not comparable to
+		// resources.size. Only a plain blob is checked.
+		const plain = names.filter((name) => !name.endsWith('.crypted')).sort()
+		if (!plain.length) continue
+		const preferred = resource.file_extension ? `${resource.id}.${resource.file_extension}` : ''
+		const file = plain.includes(resource.id) ? resource.id : plain.includes(preferred) ? preferred : plain[0]
+		const size = Number(resource.size)
+		if (size > 0) {
+			let actual = -1
+			try {
+				actual = fs.statSync(path.join(resourceDir, file)).size
+			} catch {
+				actual = -1
+			}
+			if (actual !== size) {
+				mismatched++
+				items.push({ id: resource.id, title: resource.title || '', problem: 'size_mismatch' })
+			}
+		}
+	}
+
+	const liveIds = new Set(resources.map((resource) => resource.id))
+	const orphans = []
+	for (const [id, names] of filesById) {
+		if (liveIds.has(id)) continue
+		orphans.push(...names)
+	}
+	orphans.sort()
+	for (const name of orphans) {
+		items.push({ id: name, title: '', problem: 'orphan_file' })
+	}
+
+	return {
+		resources: resources.length,
+		missing,
+		mismatched,
+		orphaned: orphans.length,
+		items,
+	}
+}
+
+async function auditTags() {
+	const db = joplin.reg.db()
+	const rows = await db.selectAll(`
+		SELECT t.id AS id, t.title AS title,
+			(SELECT count(*) FROM note_tags nt
+				JOIN notes n ON n.id = nt.note_id
+				WHERE nt.tag_id = t.id AND n.deleted_time = 0) AS note_count
+		FROM tags t
+		ORDER BY t.title, t.id
+	`)
+	const untaggedRow = await db.selectOne(`
+		SELECT count(*) AS total FROM notes n
+		WHERE n.deleted_time = 0
+			AND NOT EXISTS (SELECT 1 FROM note_tags nt WHERE nt.note_id = n.id)
+	`)
+	const tags = rows.map((row) => ({
+		id: row.id,
+		title: row.title || '',
+		noteCount: Number(row.note_count) || 0,
+	}))
+	return {
+		tags,
+		untagged: Number(untaggedRow?.total) || 0,
+		unused: tags.filter((tag) => tag.noteCount === 0).length,
+	}
+}
+
+async function auditDuplicates() {
+	const db = joplin.reg.db()
+	const rows = await db.selectAll(`
+		SELECT id, title, body FROM notes
+		WHERE deleted_time = 0 AND is_conflict = 0
+		ORDER BY id
+	`)
+	const groupsByHash = new Map()
+	for (const row of rows) {
+		const normalized = `${row.title || ''}\n${row.body || ''}`
+			.trim()
+			.replace(/\s+/g, ' ')
+			.toLowerCase()
+		const hash = crypto.createHash('sha256').update(normalized, 'utf8').digest('hex')
+		const notes = groupsByHash.get(hash)
+		if (notes) notes.push({ id: row.id, title: row.title || '' })
+		else groupsByHash.set(hash, [{ id: row.id, title: row.title || '' }])
+	}
+
+	const groups = []
+	for (const [hash, notes] of groupsByHash) {
+		if (notes.length < 2) continue
+		notes.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+		groups.push({
+			hash,
+			noteIds: notes.map((note) => note.id),
+			titles: notes.map((note) => note.title),
+		})
+	}
+	groups.sort((a, b) => (a.hash < b.hash ? -1 : a.hash > b.hash ? 1 : 0))
+
+	return {
+		groups,
+		duplicateNotes: groups.reduce((total, group) => total + group.noteIds.length, 0),
+		total: groups.length,
+	}
+}
+
 async function notebooksCreate(args) {
 	const { Folder } = joplin
 	const title = asString(args?.title, 'title', { required: true, max: 512 })
@@ -653,6 +872,10 @@ const handlers = {
 	'resources.file': resourcesFile,
 	'resources.delete': resourcesDelete,
 	'export.jex': exportJex,
+	'audit.links': auditLinks,
+	'audit.attachments': auditAttachments,
+	'audit.tags': auditTags,
+	'audit.duplicates': auditDuplicates,
 	stats,
 	shutdown,
 }
