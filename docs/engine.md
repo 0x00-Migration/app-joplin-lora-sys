@@ -61,8 +61,9 @@ The result is `{items, total}`; `items` use the `notes.list` shape plus
 
 `resources.add` accepts `base64` or a local `filePath`. The limit is 32 MiB.
 The host writes base64 data to a temporary file, passes the user-facing name as
-the resource title, and removes the temporary file. The note body receives the
-Joplin resource markup.
+the resource title, and removes the temporary file. The title is stored as the
+client's `fileName`, so it survives a restart; it never contains the temporary
+file prefix. The note body receives the Joplin resource markup.
 
 `resources.file` returns the absolute blob path. `resources.delete` removes the
 metadata and the blob.
@@ -72,6 +73,10 @@ metadata and the blob.
 `export.jex` writes `JoplinExport-<timestamp>.jex` inside `targetDir` and
 returns `{file, size}`. Joplin's JEX exporter treats its path as a file, so the
 host creates the directory and builds the file name.
+
+The optional `notebookId` restricts the export to that notebook and its child
+notebooks. Without it, the host exports the whole profile. The host passes the
+id as `sourceFolderIds`, which the upstream exporter expands recursively.
 
 ## Runtime fetch
 
@@ -96,8 +101,11 @@ scripts/engine-smoke.sh
 ```
 
 `tests/engine/host.test.mjs` covers init, notebooks, notes, search (including a
-Chinese query and an edit-then-search case), tags, resources, export, stats,
-`ECONFLICT` for a second host, and stale-lock recovery after `SIGKILL`.
+Chinese query and an edit-then-search case), tags, resources, export (whole
+profile and one notebook), stats, `ECONFLICT` for a second host, stale-lock
+recovery after `SIGKILL`, and a restart that reads the stored resource title
+back from `database.sqlite`.
 `scripts/engine-smoke.mjs` runs every operation end to end and prints each
 stage on stderr. On a failed or timed-out call it kills the host with `SIGKILL`
-and prints the host stderr, so the smoke test always finishes within 90 seconds.
+and reports the failing stage and the last completed stage, so the smoke test
+always finishes within 90 seconds.
