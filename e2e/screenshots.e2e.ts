@@ -44,5 +44,26 @@ test(
     await acde.emulate({ colorScheme: 'dark' })
     await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(23, 23, 22)')
     await page.screenshot({ path: `${EVIDENCE_DIR}/populated-dark.png` })
+
+    // Populate the four health reports so the panel shows entries, not only
+    // clean states.
+    await createNote(page, 'Broken link', 'See [gone](:/0123456789abcdef0123456789abcdef).')
+    await createNote(page, 'Weekly sync', 'same words')
+    await createNote(page, 'Weekly sync', 'same words')
+    await page.getByTestId('note-row').filter({ hasText: 'Field notes' }).click()
+    await expect(page.getByTestId('note-title')).toHaveValue('Field notes', { timeout: 20000 })
+    await page.getByRole('button', { name: 'Health', exact: true }).click()
+    const health = page.getByRole('region', { name: 'Health' })
+    await expect(health.getByRole('region', { name: 'Broken links' })).toContainText('1 broken', {
+      timeout: 30000,
+    })
+    await expect(health.getByRole('region', { name: 'Duplicates' })).toContainText('1 group', {
+      timeout: 30000,
+    })
+    await page.screenshot({ path: `${EVIDENCE_DIR}/health-dark.png` })
+
+    await acde.emulate({ colorScheme: 'light' })
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(246, 246, 244)')
+    await page.screenshot({ path: `${EVIDENCE_DIR}/health-light.png` })
   },
 )

@@ -45,6 +45,24 @@ Recovery is polled at 4 s while down and 20 s while ready. After a restart the p
 reloads the notebook list and the open note, so the UI recovers without a manual
 refresh.
 
+## Health view
+
+The topbar **Health** button opens a non-modal side panel. The three-pane layout and the
+editor stay usable; Escape or the close button dismisses the panel and returns focus to
+the button. The panel loads four read-only reports in parallel from
+`GET /api/audit/links`, `/attachments`, `/tags`, and `/duplicates`; see
+`docs/new-features-plan.md` for what each report means.
+
+- Every section has its own loading, error, and empty state. A failed report shows its
+  message and a retry button for that section only, and the other three still render.
+- Links show the note title, the missing target id, and the reason. Attachments show the
+  resource title and the problem, never a file path. Tags show each tag with its note
+  count, plus the unused and untagged counts. Duplicates show each group's size and its
+  note titles.
+- Note titles in Links and Duplicates are buttons. Choosing one closes the panel and
+  opens that note in the editor.
+- Summaries and entries use the active locale; switching language re-renders the panel.
+
 ## Data flow and autosave
 
 - The notebook list is the source of truth for the selected notebook; the note list
@@ -95,10 +113,19 @@ lengths), calls the same HTTP routes as the UI, and returns `{ ok: true, output 
 32 MiB limit, and the magic-byte check before upload. `tag_note` resolves a removal to
 the real tag id from `GET /api/tags`.
 
+A successful mutating handler (`create_notebook`, `create_note`, `update_note`,
+`tag_note`, `attach_image`) dispatches one `joplin:data-changed` DOM event with
+`{ reason }`. `main.js` listens and refreshes the notebook list, the note list, the open
+note, and its tags. When the editor is dirty, the refresh updates only the lists, so
+unsaved title and body text are never replaced. `search_notes` does not refresh. The
+action's JSON answer is unchanged.
+
 ## Export
 
 Export posts to `POST /api/export` with `{ format: 'jex', notebookId }`, then downloads the
-archive from `GET /api/export/:file` and saves it.
+archive from `GET /api/export/:file` and saves it. The download reads the response body by
+its declared `content-length`, because the runtime does not end a response stream on its
+own.
 
 ## Tests and evidence
 
@@ -107,22 +134,27 @@ Linux x64. They use semantic locators (`getByRole`, `getByText`, `getByLabel`), 
 CSS ids or coordinates.
 
 ```sh
-acdev test e2e --timeout 90000
+acdev test e2e --timeout 180000
 ```
 
-Last run on `acam-lab` (2026-12-07), merged branch `feat/joplin-bootstrap`:
+Last run on `acam-lab` (2026-12-07), branch `feat/page-audit` with `feat/joplin-bootstrap`
+merged:
 
 ```text
 e2e/screenshots.e2e.ts
-(pass) captures light and dark screenshots of the empty and populated states [17140.95ms]
+(pass) captures light and dark screenshots of the empty and populated states [15712.58ms]
 
 e2e/page.e2e.ts
-(pass) creates a notebook and note, autosaves, searches, tags, and completes a to-do [18860.92ms]
-(pass) renames a notebook, exports it, and deletes the note and notebook [13956.33ms]
-(pass) attaches a file through the attach button [9176.05ms]
-(pass) shows the engine error state and recovers after the backend answers again [13233.86ms]
+(pass) creates a notebook and note, autosaves, searches, tags, and completes a to-do [13448.70ms]
+(pass) renames a notebook, exports it, and deletes the note and notebook [12017.62ms]
+(pass) attaches a file through the attach button [9237.32ms]
+(pass) refreshes the lists when an action reports a data change [8146.00ms]
+(pass) keeps unsaved editor text when an action refreshes the lists [9892.23ms]
+(pass) shows the four health reports and opens a duplicate note [12294.21ms]
+(pass) shows one health section error while the others still render [10199.44ms]
+(pass) shows the engine error state and recovers after the backend answers again [7160.27ms]
 
-5 tests in 2 files: 5 passed, 0 failed
+9 tests in 2 files: 9 passed, 0 failed
 ```
 
 `--vm` cannot run these files: they set the window size and `localStorage` through
@@ -130,15 +162,16 @@ e2e/page.e2e.ts
 
 | File | Covers |
 | --- | --- |
-| `e2e/page.e2e.ts` | Create notebook and note, autosave across reload, search, tag, to-do, rename, export, delete note and notebook, attach a file, engine error state and recovery |
-| `e2e/screenshots.e2e.ts` | Empty and populated states in light and dark |
-| `e2e/helpers.ts` | Shared waits, notebook/note creation, PNG fixture |
+| `e2e/page.e2e.ts` | Create notebook and note, autosave across reload, search, tag, to-do, rename, export, delete note and notebook, attach a file, live refresh after an action, unsaved text kept during refresh, the four health reports and opening a duplicate note, a health section error with retry, engine error state and recovery |
+| `e2e/screenshots.e2e.ts` | Empty and populated states in light and dark, plus the health panel |
+| `e2e/helpers.ts` | Shared waits, notebook/note creation, a backend note creation for the refresh tests, PNG fixture |
 
 The tests run with `localStorage: { 'joplin.locale': 'en' }` and also switch language
 through the visible control, so the switch is exercised.
 
 Screenshots are written to `/tmp/joplin-page-evidence/` (`empty-light.png`,
-`empty-dark.png`, `populated-light.png`, `populated-dark.png`). They are not committed.
+`empty-dark.png`, `populated-light.png`, `populated-dark.png`, `health-light.png`,
+`health-dark.png`). They are not committed.
 
 ## Backend integration
 

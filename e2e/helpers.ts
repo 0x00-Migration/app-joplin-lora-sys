@@ -39,6 +39,66 @@ export async function createNote(app: AppWindow, title: string, body: string): P
   await expect(app.getByTestId('save-state')).toHaveText('Saved', { timeout: 20000 })
 }
 
+// Create a note through the HTTP backend from the page, as a Butler action
+// does, without touching the editor. The runtime's fetch body never signals its
+// end, so read it by content-length the way src/frontend/api.js does.
+export async function createNoteInBackend(app: AppWindow, title: string, body: string): Promise<void> {
+  await app.evaluate(`(() => {
+    window.__actionNote = null
+    window.__actionError = null
+    const readJson = async (response) => {
+      const header = response.headers.get('content-length')
+      const length = header === null ? Number.NaN : Number(header)
+      let bytes
+      if (!response.body || !Number.isFinite(length) || length < 0) {
+        bytes = new Uint8Array(await response.arrayBuffer())
+      } else {
+        const reader = response.body.getReader()
+        const chunks = []
+        let total = 0
+        while (total < length) {
+          const part = await reader.read()
+          if (part.done) break
+          chunks.push(part.value)
+          total += part.value.length
+        }
+        bytes = new Uint8Array(total)
+        let offset = 0
+        for (const chunk of chunks) {
+          bytes.set(chunk, offset)
+          offset += chunk.length
+        }
+      }
+      return JSON.parse(new TextDecoder().decode(bytes))
+    }
+    ;(async () => {
+      const notebooks = await readJson(await fetch('/api/notebooks'))
+      const response = await fetch('/api/notes', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          notebookId: notebooks.data[0].id,
+          title: ${JSON.stringify(title)},
+          body: ${JSON.stringify(body)},
+        }),
+      })
+      const note = await readJson(response)
+      window.__actionNote = note.data.id
+    })().catch((error) => {
+      window.__actionError = String((error && error.message) || error)
+    })
+    return 0
+  })()`)
+
+  await expect
+    .poll(() => app.evaluate<string | null>('window.__actionError || window.__actionNote'), {
+      timeout: 20000,
+    })
+    .toBeTruthy()
+  const error = await app.evaluate<string | null>('window.__actionError')
+  if (error) throw new Error(`the backend note could not be created: ${error}`)
+}
+
 export function writePng(name = 'attach.png'): string {
   mkdirSync(EVIDENCE_DIR, { recursive: true })
   const path = `${EVIDENCE_DIR}/${name}`

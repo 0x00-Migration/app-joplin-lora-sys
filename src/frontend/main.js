@@ -1,4 +1,4 @@
-import { api, jsonRequest, uploadResource } from './api.js'
+import { api, jsonRequest, readBytes, uploadResource } from './api.js'
 import { registerActions } from './actions.js'
 import { confirmAction, promptText } from './dialogs.js'
 import { renderMarkdown } from './markdown.js'
@@ -19,6 +19,14 @@ const SAVE_DELAY = 800
 const HEALTH_TIMEOUT = 4000
 const READY_POLL = 20000
 const DOWN_POLL = 4000
+const AUDIT_TIMEOUT = 30000
+const AUDIT_PATHS = {
+  links: '/api/audit/links',
+  attachments: '/api/audit/attachments',
+  tags: '/api/audit/tags',
+  duplicates: '/api/audit/duplicates',
+}
+const AUDIT_KEYS = Object.keys(AUDIT_PATHS)
 
 const els = {
   app: document.querySelector('#app'),
@@ -87,7 +95,25 @@ const els = {
   resourcesEmpty: document.querySelector('#resources-empty'),
   message: document.querySelector('#message'),
   messageDismiss: document.querySelector('#message-dismiss'),
+  health: document.querySelector('#health'),
+  healthPanel: document.querySelector('#health-panel'),
+  healthClose: document.querySelector('#health-close'),
+  healthHeading: document.querySelector('#health-heading'),
 }
+
+const auditSections = Object.fromEntries(
+  AUDIT_KEYS.map((key) => [
+    key,
+    {
+      summary: document.querySelector(`#health-${key}-summary`),
+      loading: document.querySelector(`#health-${key}-loading`),
+      error: document.querySelector(`#health-${key}-error`),
+      retry: document.querySelector(`#health-${key}-retry`),
+      empty: document.querySelector(`#health-${key}-empty`),
+      list: document.querySelector(`#health-${key}-list`),
+    },
+  ]),
+)
 
 const state = {
   notebooks: [],
@@ -119,9 +145,19 @@ const state = {
   saveTimer: 0,
   searchTimer: 0,
   statusTimer: 0,
+  audit: {
+    open: false,
+    reports: {
+      links: { status: 'idle', data: null, error: '', token: 0 },
+      attachments: { status: 'idle', data: null, error: '', token: 0 },
+      tags: { status: 'idle', data: null, error: '', token: 0 },
+      duplicates: { status: 'idle', data: null, error: '', token: 0 },
+    },
+  },
 }
 
 let saveChain = Promise.resolve()
+let refreshChain = Promise.resolve()
 let dragDepth = 0
 
 function guard(fn) {
@@ -899,8 +935,11 @@ async function tryDownload(file, name) {
     // /api/export/:file. Older builds returned an absolute path instead.
     const response = await fetch(`/api/export/${encodeURIComponent(name)}`)
     if (!response.ok) return false
-    const blob = await response.blob()
-    if (!blob.size) return false
+    // Read by length: the runtime never ends a response body on its own, so
+    // response.blob() can wait forever.
+    const bytes = await readBytes(response)
+    if (!bytes.length) return false
+    const blob = new Blob([bytes])
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url
@@ -1016,6 +1055,307 @@ async function clearSearch() {
   }
 }
 
+// --- live refresh -------------------------------------------------------
+
+// An action may have changed data the window is showing. Refreshes are
+// serialized so two quick actions cannot interleave their list updates.
+function requestDataRefresh() {
+  refreshChain = refreshChain.then(refreshAfterDataChange, refreshAfterDataChange)
+}
+
+async function refreshAfterDataChange() {
+  if (!state.loaded || !isReady()) return
+  await refreshNotebooks()
+  if (state.dirty) {
+    // The editor owns the unsaved title and body. Only the lists may move.
+    if (state.query) await searchNotes(state.query)
+    else await refreshNoteList()
+    return
+  }
+  if (state.query) {
+    await searchNotes(state.query)
+    return
+  }
+  const selected = state.selectedNoteId
+  await loadNotes({ preferredId: selected, keepMissing: true })
+  // A keystroke may have landed while the list was loading.
+  if (selected && state.selectedNoteId === selected && !state.dirty) {
+    await openNote(selected, { skipFlush: true, force: true })
+  }
+}
+
+// Like loadNotes, but it never selects or opens a note, so a dirty editor
+// keeps its text.
+async function refreshNoteList() {
+  const notebookId = state.selectedNotebookId
+  if (!notebookId) {
+    state.notes = []
+    state.notesTotal = 0
+    state.notesStatus = 'idle'
+    renderNotes()
+    return
+  }
+  try {
+    const result = await api(
+      `/api/notes?notebookId=${encodeURIComponent(notebookId)}&limit=200`,
+      {},
+      { timeout: 20000 },
+    )
+    const items = Array.isArray(result.items) ? result.items : []
+    state.notes = items
+    state.notesTotal = Number.isFinite(result.total) ? result.total : items.length
+    state.notesStatus = items.length ? 'ready' : 'empty'
+  } catch {
+    // The visible list stays; the next explicit load reports errors.
+  }
+  renderNotes()
+}
+
+// --- health view --------------------------------------------------------
+
+function openHealth() {
+  if (state.audit.open) return
+  state.audit.open = true
+  els.healthPanel.hidden = false
+  els.health.setAttribute('aria-expanded', 'true')
+  els.healthHeading.focus({ preventScroll: true })
+  for (const key of AUDIT_KEYS) void loadAuditReport(key)
+}
+
+function closeHealth({ restoreFocus = true } = {}) {
+  if (!state.audit.open) return
+  state.audit.open = false
+  els.healthPanel.hidden = true
+  els.health.setAttribute('aria-expanded', 'false')
+  if (restoreFocus) els.health.focus({ preventScroll: true })
+}
+
+function toggleHealth() {
+  if (state.audit.open) closeHealth()
+  else openHealth()
+}
+
+async function loadAuditReport(key) {
+  const report = state.audit.reports[key]
+  const token = ++report.token
+  report.status = 'loading'
+  report.error = ''
+  renderAuditSection(key)
+  try {
+    const data = await api(AUDIT_PATHS[key], { cache: 'no-store' }, { timeout: AUDIT_TIMEOUT })
+    if (token !== report.token) return
+    report.data = data
+    report.status = 'ready'
+  } catch (error) {
+    if (token !== report.token) return
+    report.status = 'error'
+    report.error = messageFor(error, `health.errors.${key}`)
+  }
+  renderAuditSection(key)
+}
+
+async function openHealthNote(noteId) {
+  if (!noteId) return
+  // A failed flush keeps the panel open, so the editor and its unsaved text
+  // stay where the user left them.
+  const opened = await openNote(noteId, { force: true })
+  if (!opened) return
+  closeHealth({ restoreFocus: false })
+  els.title.focus()
+}
+
+function auditNoteRow({ noteId, title, detail }) {
+  const item = document.createElement('li')
+  item.className = 'health-entry'
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'link-button health-note'
+  if (noteId) button.dataset.noteId = noteId
+  button.textContent = title
+  item.append(button)
+  if (detail) {
+    const text = document.createElement('span')
+    text.className = 'health-detail'
+    text.textContent = detail
+    item.append(text)
+  }
+  return item
+}
+
+function renderAudit() {
+  for (const key of AUDIT_KEYS) renderAuditSection(key)
+}
+
+function renderAuditSection(key) {
+  const nodes = auditSections[key]
+  const report = state.audit.reports[key]
+  const status = report.status
+  nodes.loading.hidden = status !== 'loading'
+  nodes.error.hidden = status !== 'error'
+  nodes.retry.hidden = status !== 'error'
+  nodes.summary.hidden = status !== 'ready'
+  if (status !== 'ready') {
+    nodes.empty.hidden = true
+    nodes.list.hidden = true
+    nodes.list.replaceChildren()
+    if (status === 'error') nodes.error.textContent = report.error || t(`health.errors.${key}`)
+    return
+  }
+  const data = report.data || {}
+  if (key === 'links') renderHealthLinks(nodes, data)
+  else if (key === 'attachments') renderHealthAttachments(nodes, data)
+  else if (key === 'tags') renderHealthTags(nodes, data)
+  else renderHealthDuplicates(nodes, data)
+}
+
+function renderHealthLinks(nodes, data) {
+  const broken = Array.isArray(data.broken) ? data.broken : []
+  const checked = Number(data.checkedNotes) || 0
+  nodes.summary.textContent = `${t('health.links.brokenCount', {
+    count: broken.length,
+  })} · ${plural('health.links.checkedOne', 'health.links.checked', checked)}`
+  const clean = broken.length === 0
+  nodes.empty.hidden = !clean
+  nodes.empty.textContent = t('health.links.clean')
+  nodes.list.hidden = clean
+  const fragment = document.createDocumentFragment()
+  for (const item of broken) {
+    const id = String(item.targetId || '')
+    let detail
+    if (item.reason === 'missing') {
+      detail = t(
+        item.targetType === 'resource' ? 'health.links.missingResource' : 'health.links.missingNote',
+        { id },
+      )
+    } else {
+      detail = t('health.links.reason', { reason: item.reason || '', id })
+    }
+    fragment.append(
+      auditNoteRow({
+        noteId: item.noteId,
+        title: item.title || t('common.untitled'),
+        detail,
+      }),
+    )
+  }
+  nodes.list.replaceChildren(fragment)
+}
+
+function renderHealthAttachments(nodes, data) {
+  const items = Array.isArray(data.items) ? data.items : []
+  const resources = Number(data.resources) || 0
+  nodes.summary.textContent = `${plural(
+    'health.attachments.resourcesOne',
+    'health.attachments.resources',
+    resources,
+  )} · ${t('health.attachments.issues', {
+    missing: Number(data.missing) || 0,
+    mismatched: Number(data.mismatched) || 0,
+    orphaned: Number(data.orphaned) || 0,
+  })}`
+  const clean = items.length === 0
+  nodes.empty.hidden = !clean
+  nodes.empty.textContent = t('health.attachments.clean')
+  nodes.list.hidden = clean
+  const fragment = document.createDocumentFragment()
+  for (const item of items) {
+    const row = document.createElement('li')
+    row.className = 'health-entry'
+    const title = document.createElement('span')
+    title.className = 'health-entry-title'
+    title.textContent = item.title || t('health.attachments.untitled')
+    const problem = document.createElement('span')
+    problem.className = 'health-detail'
+    const known = `health.problem.${item.problem}`
+    const label = t(known)
+    problem.textContent = label === known ? String(item.problem || '') : label
+    row.append(title, problem)
+    fragment.append(row)
+  }
+  nodes.list.replaceChildren(fragment)
+}
+
+function renderHealthTags(nodes, data) {
+  const tags = Array.isArray(data.tags) ? data.tags : []
+  const unused = Number(data.unused) || 0
+  const untagged = Number(data.untagged) || 0
+  nodes.summary.textContent = `${plural(
+    'health.tags.countOne',
+    'health.tags.count',
+    tags.length,
+  )} · ${plural('health.tags.unusedCountOne', 'health.tags.unusedCount', unused)} · ${plural(
+    'health.tags.untaggedOne',
+    'health.tags.untagged',
+    untagged,
+  )}`
+  const clean = unused === 0 && untagged === 0
+  nodes.empty.hidden = tags.length > 0
+  nodes.empty.textContent = clean ? t('health.tags.clean') : t('health.tags.none')
+  nodes.list.hidden = tags.length === 0
+  const fragment = document.createDocumentFragment()
+  for (const tag of tags) {
+    const count = Number(tag.noteCount) || 0
+    const row = document.createElement('li')
+    row.className = 'health-entry health-tag'
+    const title = document.createElement('span')
+    title.className = 'health-tag-name'
+    title.textContent = `#${tag.title}`
+    const notes = document.createElement('span')
+    notes.className = 'health-detail'
+    notes.textContent = plural('health.tags.noteCountOne', 'health.tags.noteCount', count)
+    row.append(title, notes)
+    if (count === 0) {
+      const badge = document.createElement('span')
+      badge.className = 'badge'
+      badge.textContent = t('health.tags.unused')
+      row.append(badge)
+    }
+    fragment.append(row)
+  }
+  nodes.list.replaceChildren(fragment)
+}
+
+function renderHealthDuplicates(nodes, data) {
+  const groups = Array.isArray(data.groups) ? data.groups : []
+  nodes.summary.textContent = `${plural(
+    'health.duplicates.countOne',
+    'health.duplicates.count',
+    groups.length,
+  )} · ${plural(
+    'health.duplicates.notesOne',
+    'health.duplicates.notes',
+    Number(data.duplicateNotes) || 0,
+  )}`
+  const clean = groups.length === 0
+  nodes.empty.hidden = !clean
+  nodes.empty.textContent = t('health.duplicates.clean')
+  nodes.list.hidden = clean
+  const fragment = document.createDocumentFragment()
+  for (const group of groups) {
+    const noteIds = Array.isArray(group.noteIds) ? group.noteIds : []
+    const titles = Array.isArray(group.titles) ? group.titles : []
+    const row = document.createElement('li')
+    row.className = 'health-group'
+    const size = document.createElement('p')
+    size.className = 'health-group-size'
+    size.textContent = plural(
+      'health.duplicates.groupSizeOne',
+      'health.duplicates.groupSize',
+      noteIds.length,
+    )
+    const notes = document.createElement('ul')
+    notes.className = 'health-list'
+    noteIds.forEach((id, index) => {
+      notes.append(
+        auditNoteRow({ noteId: id, title: titles[index] || t('common.untitled') }),
+      )
+    })
+    row.append(size, notes)
+    fragment.append(row)
+  }
+  nodes.list.replaceChildren(fragment)
+}
+
 // --- rendering ----------------------------------------------------------
 
 function renderAll() {
@@ -1024,6 +1364,7 @@ function renderAll() {
   renderNotes()
   renderNote()
   renderEngine()
+  renderAudit()
   updateSearchUI()
   updateControls()
 }
@@ -1576,6 +1917,16 @@ function bind() {
   els.searchClear.addEventListener('click', guard(clearSearch))
   els.searchSummaryClear.addEventListener('click', guard(clearSearch))
 
+  els.health.addEventListener('click', toggleHealth)
+  els.healthClose.addEventListener('click', () => closeHealth())
+  els.healthPanel.addEventListener('click', guard((event) => {
+    const retry = event.target.closest?.('[data-audit-retry]')
+    if (retry) return loadAuditReport(retry.dataset.auditRetry)
+    const note = event.target.closest?.('[data-note-id]')
+    if (note) return openHealthNote(note.dataset.noteId)
+  }))
+  document.addEventListener('joplin:data-changed', guard(requestDataRefresh))
+
   els.export.addEventListener('click', guard(exportNotebook))
   els.engineRetry.addEventListener('click', guard(retryEngine))
   els.messageDismiss.addEventListener('click', clearStatus)
@@ -1590,6 +1941,11 @@ function bind() {
 
   document.addEventListener('keydown', (event) => {
     if (document.querySelector('.dialog')) return
+    if (event.key === 'Escape' && state.audit.open) {
+      event.preventDefault()
+      closeHealth()
+      return
+    }
     if ((event.ctrlKey || event.metaKey) && String(event.key).toLowerCase() === 'f') {
       event.preventDefault()
       els.search.focus()

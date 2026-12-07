@@ -64,6 +64,19 @@
             </svg>
             <span data-i18n="notes.new">New note</span>
           </button>
+          <button
+            class="button"
+            id="health"
+            data-testid="health"
+            type="button"
+            aria-controls="health-panel"
+            aria-expanded="false"
+          >
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 12h4l2.5-6 5 12 2.5-6h4"></path>
+            </svg>
+            <span data-i18n="health.action">Health</span>
+          </button>
           <button class="button" id="export" data-testid="export" type="button">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M12 4v10M8 10l4 4 4-4M5 19h14"></path>
@@ -369,6 +382,116 @@
         </button>
       </footer>
     </div>
+
+    <aside
+      class="health-panel"
+      id="health-panel"
+      data-testid="health-panel"
+      role="region"
+      aria-labelledby="health-heading"
+      hidden
+    >
+      <div class="health-head">
+        <h2 id="health-heading" tabindex="-1" data-i18n="health.title">Health</h2>
+        <button
+          class="icon-button"
+          id="health-close"
+          data-testid="health-close"
+          type="button"
+          data-i18n-aria-label="health.close"
+          data-i18n-title="health.close"
+        >
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18"></path>
+          </svg>
+        </button>
+      </div>
+      <div class="health-body">
+        <section class="health-section" id="health-links" aria-labelledby="health-links-heading">
+          <div class="health-section-head">
+            <h3 id="health-links-heading" data-i18n="health.links.title">Broken links</h3>
+            <button
+              class="button small"
+              id="health-links-retry"
+              type="button"
+              data-audit-retry="links"
+              data-i18n="common.retry"
+              hidden
+            >
+              Retry
+            </button>
+          </div>
+          <p class="health-summary" id="health-links-summary" hidden></p>
+          <p class="health-loading" id="health-links-loading" data-i18n="health.loading">Checking…</p>
+          <p class="health-error" id="health-links-error" role="alert" hidden></p>
+          <p class="health-clean" id="health-links-empty" hidden></p>
+          <ul class="health-list" id="health-links-list" hidden></ul>
+        </section>
+
+        <section class="health-section" id="health-attachments" aria-labelledby="health-attachments-heading">
+          <div class="health-section-head">
+            <h3 id="health-attachments-heading" data-i18n="health.attachments.title">Attachments</h3>
+            <button
+              class="button small"
+              id="health-attachments-retry"
+              type="button"
+              data-audit-retry="attachments"
+              data-i18n="common.retry"
+              hidden
+            >
+              Retry
+            </button>
+          </div>
+          <p class="health-summary" id="health-attachments-summary" hidden></p>
+          <p class="health-loading" id="health-attachments-loading" data-i18n="health.loading">Checking…</p>
+          <p class="health-error" id="health-attachments-error" role="alert" hidden></p>
+          <p class="health-clean" id="health-attachments-empty" hidden></p>
+          <ul class="health-list" id="health-attachments-list" hidden></ul>
+        </section>
+
+        <section class="health-section" id="health-tags" aria-labelledby="health-tags-heading">
+          <div class="health-section-head">
+            <h3 id="health-tags-heading" data-i18n="health.tags.title">Tags</h3>
+            <button
+              class="button small"
+              id="health-tags-retry"
+              type="button"
+              data-audit-retry="tags"
+              data-i18n="common.retry"
+              hidden
+            >
+              Retry
+            </button>
+          </div>
+          <p class="health-summary" id="health-tags-summary" hidden></p>
+          <p class="health-loading" id="health-tags-loading" data-i18n="health.loading">Checking…</p>
+          <p class="health-error" id="health-tags-error" role="alert" hidden></p>
+          <p class="health-clean" id="health-tags-empty" hidden></p>
+          <ul class="health-list" id="health-tags-list" hidden></ul>
+        </section>
+
+        <section class="health-section" id="health-duplicates" aria-labelledby="health-duplicates-heading">
+          <div class="health-section-head">
+            <h3 id="health-duplicates-heading" data-i18n="health.duplicates.title">Duplicates</h3>
+            <button
+              class="button small"
+              id="health-duplicates-retry"
+              type="button"
+              data-audit-retry="duplicates"
+              data-i18n="common.retry"
+              hidden
+            >
+              Retry
+            </button>
+          </div>
+          <p class="health-summary" id="health-duplicates-summary" hidden></p>
+          <p class="health-loading" id="health-duplicates-loading" data-i18n="health.loading">Checking…</p>
+          <p class="health-error" id="health-duplicates-error" role="alert" hidden></p>
+          <p class="health-clean" id="health-duplicates-empty" hidden></p>
+          <ul class="health-list" id="health-duplicates-list" hidden></ul>
+        </section>
+      </div>
+    </aside>
 
     <div id="dialog-root"></div>
     <script type="module" src="./src/frontend/main.js"></script>
