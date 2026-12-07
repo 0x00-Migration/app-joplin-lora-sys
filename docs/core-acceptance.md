@@ -315,19 +315,185 @@ Not covered by this run:
 
 - The `添加附件` button opens the GTK file picker, which exposes no AT-SPI
   nodes; the attachment path was exercised by dragging the file into the
-  window. The picker itself was not driven.
+  window. The picker itself was not driven in this run; the 2026-12-07
+  supplement below drives it with keyboard input.
 - A Chinese file name passed through `acdev drop` appeared as mojibake in the
   attachment name; the file itself opened. The cause (app or drop tool) is not
-  identified.
-- Delete, failure, and concurrent-writer paths were not exercised.
-- The natural-language Butler call and its approval prompt were not available;
-  the six declarations were driven through `acdev action`.
+  identified in this run; the supplement below traces it to the upload header.
+- Delete, failure, and concurrent-writer paths were not exercised in this run.
+- The natural-language Butler call and its approval prompt were not available
+  in this run; the six declarations were driven through `acdev action`.
+
+## Supplement — 2026-12-07: paths not exercised above
+
+These tests ran on the same `acam-lab` guest with the same extracted `v1.0.0`
+package. The release package, Tag, and Release were not changed.
+
+### Engine crash and failure surface
+
+The engine host is the `node .../engine/host.cjs` process. It was killed with
+`kill -9`, and `新建笔记` was clicked in the open page.
+
+- First case: the backend started a new host process (old PID 166631 gone; new
+  PID present) and created the note. `1 条笔记` became `2 条笔记`.
+- Second case: the engine was killed again and `engine/runtime/node/bin/node`
+  was renamed to `node.bak` before the click. The page showed
+  `无法创建笔记。`. After the next health poll the banner showed
+  `引擎出错：Engine runtime missing. Run scripts/fetch-runtime.sh on Linux x86_64.`
+  with a `重启引擎` button, and the status bar changed to `引擎出错`.
+- After restoring the binary and clicking `重启引擎`, the page showed
+  `正在重新连接…`, then `引擎已就绪 · Joplin 3.7.1`. A new host process started
+  (PID 168523), and note creation worked again (`3 条笔记`).
+
+Screenshots:
+[create error](https://assets.lorasys.de5.net/temp/engine-fail2-2026-12-07T12-11-27-698Z-08be75905e72.png),
+[error banner](https://assets.lorasys.de5.net/temp/engine-error-panel-2026-12-07T12-10-19-346Z-aceb3f36d96c.png),
+[recovered page](https://assets.lorasys.de5.net/temp/engine-recovered-2026-12-07T12-10-26-269Z-54f9010340f2.png)
+
+### Delete
+
+- `删除笔记本` on the empty notebook `审批流测试 1207` opened a modal
+  `删除笔记本？` with the text
+  `“审批流测试 1207”及其中的笔记将移到回收站。` After the confirm click the
+  header changed from `4 个笔记本` to `3 个笔记本`, and the notebook left the
+  list.
+- `删除笔记` on `Action 笔记（改名）` opened a modal `删除笔记？` with
+  `“Action 笔记（改名）”将移到回收站。` After the confirm click the notebook
+  showed `0 条笔记` and `这个笔记本还是空的`.
+- Both paths ask before they delete. The page has no trash view, so the test
+  stops at the page state; it does not read Joplin's trash in the database.
+
+Screenshots: [after the notebook delete](https://assets.lorasys.de5.net/temp/del-result-2026-12-07T12-21-33-179Z-6ccf62faec1d.png),
+[after the note delete](https://assets.lorasys.de5.net/temp/del-note-2026-12-07T12-23-30-288Z-4a4e738bd458.png)
+
+### Concurrent writers
+
+- Four `create_note` calls ran in parallel with `&` and `wait`. Each returned
+  `ok` with a unique id (`9aff5cfc…`, `25fb435a…`, `acfb73ed…`, `af504b20…`).
+  `search_notes` for `并发` returned `total: 4`, and the page changed from
+  3 to 7 notes without a reload.
+- Their `updatedTime` values increase monotonically (`1796642134304`,
+  `1796642134329`, `1796642134348`, `1796642134349`), which matches the
+  serialized engine calls.
+- Two parallel `create_notebook` calls with title `并发笔记本` both returned
+  `ok`; a third sequential call also returned `ok`. The action description says
+  "Fails when a notebook with the same title already exists", but
+  `engine/host.cjs:805` calls `Folder.save` directly and no duplicate check
+  exists. The page then showed three notebooks with the same title.
+
+Screenshot: [after the concurrent calls](https://assets.lorasys.de5.net/temp/concurrency-ui-2026-12-07T12-10-33-116Z-eb24e645a9e6.png)
+
+This is an open defect in the delivered package: the action text promises a
+check that the code does not make. Fixing the code or the text needs a new
+build and Release.
+
+### Chinese file name
+
+A 70-byte PNG named `中文图片测试.png` was pushed into the guest and attached
+through the real `添加附件` picker (Ctrl+L, path, Enter). The upload posted and
+a second attachment appeared.
+
+- The resource title and the note body show
+  `ä¸­æå¾çæµè¯.png` in the page.
+- SQLite stores the resource title as `C3A4C2B8C2AD…`, the UTF-8 encoding of
+  the mojibake string. The value is double-encoded before it reaches the
+  database.
+- Cause: `src/frontend/api.js:101` sends the file name in `x-file-name`, and
+  `src/backend/http/routes.js:140` reads it with `request.headers.get`, which
+  decodes header bytes as Latin-1. The engine then stores that string.
+- `attach_image` and drag-and-drop use the same `uploadBytes` path, so every
+  upload route corrupts a non-ASCII name.
+
+Screenshot: [two mojibake attachments](https://assets.lorasys.de5.net/temp/zh-native-mojibake-2026-12-07T12-10-42-899Z-11bd6cecc44f.png)
+
+Fixing this needs an upload-encoding change, a new build, and a new Release.
+
+### Native file picker automation
+
+- `添加附件` opens `Joplin: 打开` (`xdg-desktop-portal-gtk`). `acdev inspect`
+  reports no elements: "this session has no AT-SPI". `acdev choose open`
+  refuses with "this backend asks the portal, it cannot be answered
+  beforehand (host windows only)".
+- Keyboard input does reach the dialog. `acdev input desktop` with Ctrl+L, the
+  path typed in segments, and Return completed the upload and produced the
+  POST. A single `text` event with a mixed path arrived out of order; typing
+  `/tmp/`, the Chinese name, and `.png` as three events worked.
+- The file must exist inside the guest. A host-only path fails in
+  `acde_manager::server::files::lend` with `No such file or directory`, and the
+  page receives no file.
+- `acdev drop joplin <file>` printed `dropped 1 file`, but the page received no
+  drop event and sent no POST, with the file present in the guest. The
+  drag-in path is therefore still unverified with acdev 1.2.3.
+
+Screenshots:
+[picker with the Chinese path](https://assets.lorasys.de5.net/temp/picker8-2026-12-07T12-11-00-604Z-2a420a379b01.png),
+[attachment after the picker](https://assets.lorasys.de5.net/temp/zh-native-mojibake-2026-12-07T12-10-42-899Z-11bd6cecc44f.png)
+
+### Butler natural language and approval
+
+Natural language:
+
+- The real Super panel opened from the top bar and accepted
+  `用 Joplin 建一个笔记本，标题是总管实测`.
+- The turn failed with `没能完成这次请求：总管这一轮出错了，请再试一次。`
+  The model menu then showed `pi 无可用模型`. The guest has no model service,
+  so a natural-language turn cannot run here. This is an environment limit,
+  not a Joplin result.
+
+Screenshots:
+[Super error](https://assets.lorasys.de5.net/temp/super-error-2026-12-07T12-11-10-742Z-e2ba1196027e.png),
+[no model](https://assets.lorasys.de5.net/temp/super-no-model-2026-12-07T12-11-20-458Z-08218d9e4fc4.png)
+
+Approval:
+
+- The six delivered actions are `risky` or `readOnly`, so the system agent
+  auto-approves them (rule 33) and records an audit id without a confirm page.
+  Example: `a-2026-12-07-000044`.
+- To exercise the click page, a test build was made in the guest from this
+  repository with two changes: app id `joplin-approval-test`, and
+  `update_note` marked `"destructive": true`. `acdev build` and
+  `acdev install` created a separate app; it was uninstalled after the test.
+  The released package and Tag were not touched.
+- `acdev action joplin-approval-test update_note …` produced `operate-58`.
+  The confirm page showed `app.operate`, app `joplin-approval-test`, action
+  `update_note`, `risk_kind destructive`, and the buttons `拒绝` / `允许`.
+- `允许`: the action returned the updated note (`title: 审批后`, exit 0).
+  Audit `a-2026-12-07-000061` records `verdict=waiting_human … rule=34`, then
+  `granted: a person said yes`. `acdev explain` ends with
+  `action: click (rule 34)`.
+- `拒绝`: the action returned `{"code":"denied","message":"the person said no"}`
+  with exit 1, and the note title stayed `审批后`. Audit
+  `a-2026-12-07-000064`.
+
+Screenshot: [confirm page before the click](https://assets.lorasys.de5.net/temp/approval1-2026-12-07T12-11-05-766Z-4dc05d32cc67.png).
+The capture for the deny run has the same pixels, so only one link is given.
+
+### License texts
+
+The released archive (`sha256 cd0418ba…`) was extracted again and scanned:
+
+- 699 installed packages: 579 ship a license file, 113 declare a `license`
+  field only, and 4 real packages have neither (`node-bitmap`, `tkwidgets`,
+  `format`, `querystring`). Two more hits are example directories inside
+  `@mapbox/node-pre-gyp` and `github-from-package`.
+- No file in the package contains the AGPL text; 4 packages declare AGPL.
+- The archive top level is `backend/`, `web/`, and `package.json`. There is no
+  `LICENSE`, `COPYING`, or `THIRD_PARTY_NOTICES.md`.
+- LGPL text appears only in `node-notifier/vendor/snoreToast/LICENSE`. The
+  libvips and sharp variants ship none.
+
+These gaps need a build change and a new Release. The delivered package is
+unchanged.
 
 ## What these rounds do not prove
 
-- The native folder picker and the native export dialog were not part of these
-  rounds; both need a real click on a GTK dialog that exposes no AT-SPI nodes.
-- No delete, failure, or concurrent-writer path was exercised in these rounds.
+- The native export dialog was not driven. The native folder picker was, with
+  keyboard input; see the supplement above.
+- Delete, failure, and concurrent-writer paths were covered by the supplement
+  above, not by the three release rounds.
+- The natural-language Butler turn cannot run in this environment because the
+  guest has no model service. The approval click page was proven with a
+  temporary test build; see the supplement above.
 - The rounds used the `6f3c17c` artifact; the `88f727c` artifact was only
   compared by digest (docs-only delta). The published `v1.0.0` package was
   first installed in three rounds on the same guest; the “Fresh profile,
