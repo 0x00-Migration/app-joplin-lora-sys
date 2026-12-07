@@ -44,7 +44,7 @@ Deliverable: `server.ts` implements the HTTP contract in `docs/architecture.md`.
 - Validation, 32 MiB upload cap, MIME allowlist, error mapping.
 - Binary resource responses and JEX export.
 
-Acceptance: `bun test tests/backend` passes on Linux against the real engine. Done: 41 tests, 41 pass on `acam-lab` (`docs/backend.md`).
+Acceptance: `bun test tests/backend` passes on Linux against the real engine. Done: 45 tests, 45 pass on `acam-lab` (`docs/backend.md`).
 
 ## Phase 3 — Page
 
@@ -103,9 +103,9 @@ Each has a fixture, a backend test, a UI path, and an acceptance entry.
 
 | Worktree | Branch | Owns | Status |
 | --- | --- | --- | --- |
-| `joplin-engine` | `feat/engine-host` | `engine/`, `scripts/*runtime*`, `scripts/engine-smoke.*`, `src/backend/engine/`, `tests/engine/`, `docs/engine.md` | merged; round 2 for `audit.*` |
-| `joplin-backend` | `feat/backend-api` | `server.ts`, `src/backend/` except `engine/`, `tests/backend/`, `docs/backend.md` | merged; round 2 for `/api/audit/*` |
-| `joplin-page` | `feat/frontend-ui` | `index.html`, `src/frontend/`, `src/i18n.js`, `src/locales/`, `e2e/`, `docs/page.md` | active |
+| `joplin-engine-audit` | `feat/engine-audit` | `engine/`, `tests/engine/`, `docs/engine.md` | merged 2026-12-07: `audit.*` and the search title fix; 26 tests pass on `acam-lab` |
+| `joplin-backend-audit` | `feat/backend-audit` | `src/backend/`, `tests/backend/`, `docs/backend.md` | merged 2026-12-07: `/api/audit/*`; 45 tests pass on `acam-lab` |
+| `joplin-page-audit` | `feat/page-audit` | `index.html`, `src/frontend/`, `src/i18n.js`, `src/locales/`, `e2e/`, `docs/page.md` | active: Health view and Action refresh |
 | coordinator | `feat/joplin-bootstrap` | docs, config, CI, VM acceptance, integration | active |
 
 Rules: one owner per path; no cross-worktree edits; contracts change only through the coordinator.
