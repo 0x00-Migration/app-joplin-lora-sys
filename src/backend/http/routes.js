@@ -203,6 +203,25 @@ async function stats() {
 	return engine.call('stats')
 }
 
+// The audit reports are read-only and computed by the host, which already owns
+// the profile. The backend returns the engine data unchanged: no caching, no
+// reshaping, and no filesystem paths.
+async function auditLinks() {
+	return engine.call('audit.links', {})
+}
+
+async function auditAttachments() {
+	return engine.call('audit.attachments', {})
+}
+
+async function auditTags() {
+	return engine.call('audit.tags', {})
+}
+
+async function auditDuplicates() {
+	return engine.call('audit.duplicates', {})
+}
+
 export const routes = [
 	{ path: '/api/health', methods: { GET: health } },
 	{ path: '/api/notebooks', methods: { GET: listNotebooks, POST: createNotebook } },
@@ -217,4 +236,8 @@ export const routes = [
 	{ path: '/api/export/:file', methods: { GET: downloadExport } },
 	{ path: '/api/tags', methods: { GET: listTags } },
 	{ path: '/api/stats', methods: { GET: stats } },
+	{ path: '/api/audit/links', methods: { GET: auditLinks } },
+	{ path: '/api/audit/attachments', methods: { GET: auditAttachments } },
+	{ path: '/api/audit/tags', methods: { GET: auditTags } },
+	{ path: '/api/audit/duplicates', methods: { GET: auditDuplicates } },
 ]
