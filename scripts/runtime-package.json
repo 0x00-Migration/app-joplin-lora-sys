@@ -1,0 +1,7 @@
+{
+  "name": "joplin-engine-runtime",
+  "private": true,
+  "dependencies": {
+    "joplin": "3.7.1"
+  }
+}

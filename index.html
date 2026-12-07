@@ -3,20 +3,77 @@
   <head>
     <meta charset="utf-8" />
     <meta name="color-scheme" content="light dark" />
-    <title>My App</title>
-    <style>
-      :root { color-scheme: light dark }
-      body { margin: 0; padding: 32px; font: 15px/1.5 system-ui, sans-serif; color: #1f1d26; background: #f6f5fa }
-      h1 { margin: 0 0 8px; font-size: 22px }
-      @media (prefers-color-scheme: dark) {
-        body { color: #e8e6f0; background: #1f1d26 }
-      }
-    </style>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Joplin</title>
+    <link rel="stylesheet" href="./src/frontend/app.css" />
   </head>
   <body>
-    <h1>My App</h1>
-    <p data-i18n="intro"></p>
-    <p id="status"></p>
-    <script type="module" src="./src/main.js"></script>
+    <div class="app" id="app" data-state="loading">
+      <header class="topbar">
+        <h1>Joplin</h1>
+        <form class="search" id="search-form" role="search">
+          <input id="search" type="search" autocomplete="off" placeholder="Search notes" aria-label="Search notes" />
+          <button type="submit">Search</button>
+        </form>
+        <div class="topbar-actions">
+          <button id="new-note" type="button">New note</button>
+          <button id="export" type="button">Export</button>
+        </div>
+      </header>
+
+      <main class="columns">
+        <nav class="pane notebooks" aria-label="Notebooks">
+          <div class="pane-head">
+            <h2>Notebooks</h2>
+            <button id="new-notebook" type="button" aria-label="New notebook">+</button>
+          </div>
+          <ul id="notebook-list" role="listbox" aria-label="Notebook list"></ul>
+          <p class="empty" id="notebook-empty" hidden>No notebooks yet.</p>
+        </nav>
+
+        <section class="pane notes" aria-label="Notes">
+          <div class="pane-head">
+            <h2 id="notes-heading">Notes</h2>
+            <span class="count" id="note-count"></span>
+          </div>
+          <ul id="note-list" role="listbox" aria-label="Note list"></ul>
+          <p class="empty" id="note-empty" hidden>No notes here.</p>
+        </section>
+
+        <section class="pane editor" aria-label="Editor">
+          <div class="editor-head">
+            <input id="note-title" type="text" placeholder="Note title" aria-label="Note title" />
+            <div class="editor-actions">
+              <button id="toggle-todo" type="button" aria-pressed="false">To-do</button>
+              <button id="attach" type="button">Attach</button>
+              <button id="delete-note" type="button" class="danger">Delete</button>
+              <input id="file" type="file" hidden />
+            </div>
+          </div>
+
+          <div class="editor-body">
+            <textarea id="note-body" spellcheck="true" aria-label="Note body (Markdown)" placeholder="Write in Markdown…"></textarea>
+            <article id="preview" class="preview" aria-label="Preview"></article>
+          </div>
+
+          <div class="editor-foot">
+            <div id="tags" class="tags" aria-label="Tags"></div>
+            <form id="tag-form" class="tag-form">
+              <input id="tag-input" type="text" placeholder="Add tag" aria-label="Add tag" autocomplete="off" />
+            </form>
+            <span id="save-state" role="status" aria-live="polite"></span>
+          </div>
+
+          <p class="empty" id="editor-empty">Select a note, or create one.</p>
+        </section>
+      </main>
+
+      <div class="statusbar">
+        <span id="engine-status" role="status" aria-live="polite">Starting engine…</span>
+        <span id="message" role="status" aria-live="polite"></span>
+      </div>
+    </div>
+
+    <script type="module" src="./src/frontend/main.js"></script>
   </body>
 </html>
