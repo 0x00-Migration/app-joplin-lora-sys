@@ -207,6 +207,122 @@ package keeps an existing profile:
    and Health counts unchanged.
    Screenshot: https://assets.lorasys.de5.net/temp/round6-guest-2026-12-07T09-09-36-515Z-7041b5e30944.png
 
+## Fresh profile, release package (2026-12-07)
+
+This run closes the “not on a virgin one” gap above. It uses the public
+`v1.0.0` asset, an empty app-data directory, and two full passes of the four
+core features.
+
+Package verification:
+
+```
+$ sha256sum -c SHA256SUMS
+joplin-v1.0.0.acde.tar.gz: 成功
+$ sha256sum joplin-v1.0.0.acde.tar.gz
+cd0418ba074c657a8e6d0f1a1641b94551d0ee2ed948e4f86a12ce8e9c5a765c
+```
+
+The app-data and package directories were removed:
+
+```
+$ rm -rf /home/tester/.local/share/acde/apps/joplin
+$ rm -rf /home/tester/.local/share/acde/packages/app-joplin-lora-sys
+$ rm -rf /home/tester/joplin-package
+```
+
+The verified archive was extracted to `/home/tester/joplin-package` and
+installed as `tester`:
+
+```
+acdev: installed app-joplin-lora-sys in /home/tester/.local/share/acde/packages/app-joplin-lora-sys (25 ms)
+```
+
+The first open reused an older instance that was still running when its profile
+was deleted; the engine held the deleted database inode and its inspector showed
+old notebooks. That was a test-harness error, not an app result. The window was
+closed and the guest was checked again:
+
+```
+$ sh /home/tester/inspect-state.sh
+--- joplin profile ---
+no-profile-dir
+--- sqlite files anywhere ---
+--- joplin processes ---
+```
+
+With no profile and no Joplin process, the app was opened again. The engine
+created a new profile; the first notebook created in the page then showed
+`1 个笔记本`, which confirms the list started empty.
+
+Pass 1, four core features:
+
+1. Created notebook `交付验收笔记本` and note `第一轮验收笔记` with a Markdown
+   body (heading, list, bold, inline code). The preview rendered all four; the
+   status showed `已保存`.
+2. Added tag `验收标签`; searching `tag:验收标签` showed
+   `“tag:验收标签”的搜索结果 · 1 条结果`.
+3. Dropped `acceptance-image.png` into the window. The body got
+   `![acceptance-image.png](:/8046608f0293491cb58dd1c6ed2ded65)`; the attachment
+   region showed `acceptance-image.png` and `65.9 KB`.
+4. Searched `行内代码`; the result bar showed `1 条结果` and listed the note.
+
+The Health panel reported `0 条失效 · 已检查 1 条笔记`,
+`1 个资源 · 0 个缺失 · 0 个大小不符 · 0 个孤立文件`,
+`1 个标签 · 0 个未使用 · 0 条笔记未加标签`, and `0 组 · 0 条重复笔记`.
+
+Screenshots:
+[tag filter] https://assets.lorasys.de5.net/temp/guest-p1-tag-2026-12-07T10-13-41-112Z-9a25c89c422a.png ·
+[full-text search] https://assets.lorasys.de5.net/temp/guest-p1-search-2026-12-07T10-13-49-016Z-3af6a3b97509.png ·
+[Health] https://assets.lorasys.de5.net/temp/guest-p1-health-2026-12-07T10-13-56-749Z-81e3927731da.png
+
+Restart: the window was closed; no Joplin or `host.cjs` process remained. On
+reopen, the notebook, note body, tag, and attachment were present.
+
+Pass 2, after the restart:
+
+1. Created notebook `第二轮验收笔记本` and note `第二轮验收笔记` with a new
+   Markdown body; added the same tag `验收标签` and dropped the same image.
+2. Searching `tag:验收标签` now showed `2 条结果`, one per notebook.
+3. Searching `跨笔记` showed `1 条结果` and opened the second note.
+4. Health reported `0 条失效 · 已检查 2 条笔记`,
+   `2 个资源 · 0 个缺失 · 0 个大小不符 · 0 个孤立文件`,
+   `1 个标签 · 0 个未使用 · 0 条笔记未加标签`, and `0 组 · 0 条重复笔记`.
+
+Screenshots:
+[after restart, both notebooks] https://assets.lorasys.de5.net/temp/guest-p2-final-2026-12-07T10-14-02-595Z-aede3049e94d.png ·
+[tag filter, 2 results] https://assets.lorasys.de5.net/temp/guest-p2-tag2-2026-12-07T10-14-09-383Z-a36e64fd8ea7.png ·
+[Health after two passes] https://assets.lorasys.de5.net/temp/guest-p2-health-2026-12-07T10-14-18-293Z-255dd497e519.png
+
+Six Butler Actions then ran on the same release package with
+`acdev action joplin <name> --session vm`:
+
+```
+create_notebook → {"id":"67925251bfa84613a4e6dc9e709f3ac2","title":"Action 检查 1207"}
+create_note     → {"id":"dacf37ff82984390ba5dd04c12c16e2b","notebookId":"67925251bfa84613a4e6dc9e709f3ac2","title":"Action 笔记"}
+update_note     → {"id":"dacf37ff82984390ba5dd04c12c16e2b","title":"Action 笔记（改名）","updatedTime":1796637966101}
+tag_note        → {"noteId":"dacf37ff82984390ba5dd04c12c16e2b","tag":"action","tagged":true}
+attach_image    → {"markdown":"![action.png](:/b0a9cb3e5f3d4afab8821c9cd4ab2561)","resourceId":"b0a9cb3e5f3d4afab8821c9cd4ab2561"}
+search_notes    → {"total":1}
+```
+
+After `create_notebook` the open window changed from `2 个笔记本` to
+`3 个笔记本` without a reload. The page then showed `Action 检查 1207` with one
+note, the new title, `#action`, and the `action.png` attachment.
+
+Screenshot: [after the six Actions] https://assets.lorasys.de5.net/temp/guest-p2-actions2-2026-12-07T10-14-26-059Z-07d71681d505.png
+
+Not covered by this run:
+
+- The `添加附件` button opens the GTK file picker, which exposes no AT-SPI
+  nodes; the attachment path was exercised by dragging the file into the
+  window. The picker itself was not driven.
+- A Chinese file name passed through `acdev drop` appeared as mojibake in the
+  attachment name; the file itself opened. The cause (app or drop tool) is not
+  identified.
+- Delete, failure, and concurrent-writer paths were not exercised.
+- The natural-language Butler call and its approval prompt were not available;
+  the six declarations were driven through `acdev action`.
+
 ## What these rounds do not prove
 
 - The native folder picker and the native export dialog were not part of these
@@ -214,4 +330,5 @@ package keeps an existing profile:
 - No delete, failure, or concurrent-writer path was exercised in these rounds.
 - The rounds used the `6f3c17c` artifact; the `88f727c` artifact was only
   compared by digest (docs-only delta). The published `v1.0.0` package was
-  installed in three more rounds on the same guest, not on a virgin one.
+  first installed in three rounds on the same guest; the “Fresh profile,
+  release package” section above adds one run on an empty app-data directory.

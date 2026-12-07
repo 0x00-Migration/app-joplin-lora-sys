@@ -1,6 +1,8 @@
 # Third-party notices
 
-This repository distributes three things: the app source, a Node.js runtime, and a production npm tree for the Joplin engine. The release package contains all three under `engine/runtime/`.
+This repository distributes three things: the app source, a Node.js runtime, and a production npm tree for the Joplin engine. The release package contains the runtime tree under `backend/engine/runtime/`, the built backend under `backend/`, and the page under `web/`.
+
+The release package does **not** contain this repository's `LICENSE` or this file. It also contains no AGPL license text. See "License text gaps" below.
 
 ## Primary component
 
@@ -19,7 +21,9 @@ This app is not the Joplin desktop application. It uses the Joplin engine and mo
 
 | Component | Version | License |
 | --- | --- | --- |
-| Node.js (`engine/runtime/node`) | 22.23.4 linux-x64 | MIT and the licenses bundled in the official Node distribution (`LICENSE`, `LICENSE-BlueOak`, and third-party notices inside the archive) |
+| Node.js (`engine/runtime/node`) | 22.23.4 linux-x64 | MIT and the licenses bundled in the official Node distribution; the archive ships one `LICENSE` file |
+
+The Node archive in this release contains `LICENSE` only. It does not contain `LICENSE-BlueOak`.
 
 ## Native modules
 
@@ -27,8 +31,13 @@ This app is not the Joplin desktop application. It uses the Joplin engine and mo
 | --- | --- | --- | --- |
 | `sqlite3` | 5.1.6 | BSD-3-Clause | yes |
 | `sharp` | 0.34.5 | Apache-2.0 | yes |
+| `@img/sharp-linux-x64` | 0.34.5 | Apache-2.0 | yes, through sharp |
 | `@img/sharp-libvips-linux-x64` | 1.2.4 | LGPL-3.0-or-later | yes, through sharp |
+| `@img/sharp-linuxmusl-x64` | 0.34.5 | Apache-2.0 | no |
+| `@img/sharp-libvips-linuxmusl-x64` | 1.2.4 | LGPL-3.0-or-later | no |
 | `keytar` | 7.9.0 | MIT | no; the host passes `keytar: null` |
+
+Both the glibc and musl sharp variants are installed and distributed. The musl variants (about 17 MB of libvips) are not loaded on the glibc target.
 
 ## Rendering
 
@@ -40,15 +49,15 @@ This app is not the Joplin desktop application. It uses the Joplin engine and mo
 
 ## CLI terminal UI
 
-The Joplin CLI package pulls in its terminal UI. This app never starts that UI.
+The Joplin CLI package pulls in its terminal UI. This app never starts that UI, but the packages are installed and distributed.
 
 | Component | Version | License |
 | --- | --- | --- |
 | `terminal-kit` | 3.1.2 | MIT |
-| `tkwidgets` | 0.5.27 | MIT, copyright Laurent Cozic (declared in its repository, not in `package.json`) |
-| `node-bitmap` | 0.0.1 | No license is declared in the package, its registry metadata, or its repository. It is not loaded by this app. |
+| `tkwidgets` | 0.5.27 | MIT, copyright Laurent Cozic (declared in `laurent22/tkwidgets`, not in `package.json`) |
+| `node-bitmap` | 0.0.1 | No license is declared in the package, its registry metadata, or `nowelium/node-bitmap`. It is not loaded by this app. |
 
-`node-bitmap` is a transitive dependency of `terminal-kit`. The runtime pruning step is under test. If the engine passes every test without it, it will not be distributed.
+`node-bitmap` is a transitive dependency of `terminal-kit`. The runtime pruning step does not remove it, so it is distributed with the release.
 
 ## Dependency tree summary
 
@@ -77,11 +86,21 @@ The Joplin CLI package pulls in its terminal UI. This app never starts that UI.
 | (BSD-2-Clause OR MIT OR Apache-2.0) | 1 |
 | No `license` field | 5 |
 
-The lockfile includes optional platform variants (`@img/sharp-*` for other operating systems) that are not installed on linux-x64. Every installed package keeps its own `LICENSE` file under `node_modules/`.
+A scan of the unpacked `node_modules` found 699 installed package directories (name and version present). 579 contain a license file; 113 declare a license field but contain no license text; 6 have neither a field nor a file. Of those 6, two are nested example directories inside other packages (`@mapbox/node-pre-gyp/lib/util/nw-pre-gyp`, `github-from-package/example`); the four real packages are `node-bitmap`, `tkwidgets`, `format`, and `querystring`.
+
+## License text gaps
+
+- `scripts/fetch-runtime.sh` deletes `*.md` files under `node_modules`. This removes license texts that upstream ships as `LICENSE.md`, including `path-scurry`'s. The published `joplin@3.7.1` npm tarball ships no license file at all.
+- The release package has no root `LICENSE`, no `THIRD_PARTY_NOTICES.md`, and no AGPL text.
+- The scan above counts distributed content, not runtime use. A package that is never loaded is still distributed and still carries its license terms.
+
+Full method, commands, and counts: `docs/license-audit.md`.
 
 ## Source and license fulfillment
 
-- This app's source is this repository. The release notes and the app's About view link to it.
+- This app's source is this repository: `https://github.com/0x00-Migration/app-joplin-lora-sys`. Its `LICENSE` carries the AGPL text. The release notes do not link to it, and the app has no About view.
 - Joplin and `@joplin/*` source is available at the upstream tag and from npm. The exact versions are pinned above and in `engine/runtime/app/package-lock.json`.
-- LGPL components (libvips) are used unmodified as shared libraries.
+- LGPL components (libvips) are used unmodified as shared libraries. Their source is published by the `@img/sharp-libvips-*` packages and by the libvips project.
 - No component is modified in a way that hides its origin.
+
+The gaps above cannot be closed without changing the build and publishing a new package. This audit is documentation-only, so the released package keeps them. `docs/license-audit.md` records the exact state and the required fix for the next build.
