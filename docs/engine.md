@@ -133,12 +133,12 @@ counts the groups. The report never merges or edits a note.
 ### Guest verification
 
 The package was built with `acdev build`, pushed into the running Dopame OS
-guest on `acam-lab`, and installed over the package the guest already used
-(`/home/tester/.local/share/acde/packages/app-joplin-lora-sys` points at
-`/tmp/joplin-release`; the task's `packages/joplin` path did not exist on this
-guest). The probe ran as `tester` with the bundled Node 22.23.4, created a
-notebook, two identical notes, one PNG resource, and one tag, then called the
-four operations. Raw output:
+guest on `acam-lab`, and installed over the package the guest already used:
+`/home/tester/.local/share/acde/packages/app-joplin-lora-sys` is a symlink to
+`/tmp/joplin-release`, and this guest has no `packages/joplin` directory. The
+probe ran as `tester` with the bundled Node 22.23.4, created a notebook, two
+identical notes, one PNG resource, and one tag, then called the four
+operations. Raw output:
 
 ```json
 {
