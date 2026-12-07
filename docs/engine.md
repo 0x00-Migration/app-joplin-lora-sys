@@ -51,11 +51,34 @@ must call `syncTables()` directly.
 Japanese, Korean, and Thai use the nonlatin (basic) path automatically. Joplin
 creates FTS4 tables (`notes_fts`), not FTS5.
 
+The same package was run in the Dopame OS guest (Node 22.23.4). The check
+created a note titled `Mixed Case Title`, searched for `Mixed`, ran the FTS
+sync path a second time, and searched again; both searches returned the title
+unchanged:
+
+```json
+{
+  "guest": true,
+  "nodeVersion": "v22.23.4",
+  "platform": "linux",
+  "arch": "x64",
+  "appVersion": "3.7.1",
+  "createdTitle": "Mixed Case Title",
+  "firstSearchTitle": "Mixed Case Title",
+  "secondSearchTitle": "Mixed Case Title",
+  "ok": true,
+  "stderr": ""
+}
+```
+
 Search results carry `id`, `title`, `parent_id`, `user_updated_time`, `is_todo`,
-and `todo_completed`; they do not carry `body`. The host loads the body for the
-current page and trims it to a short excerpt around the match before it answers.
-The result is `{items, total}`; `items` use the `notes.list` shape plus
-`excerpt`.
+and `todo_completed`; they do not carry `body`. The FTS row normalizes its
+title to lowercase, so the host loads `title`, `parent_id`, the todo fields,
+the timestamps, and `body` from `notes` for the current page and maps the
+response from those rows. It falls back to the search row only for an id the
+note query does not return. The body is trimmed to a short excerpt around the
+match before the host answers. The result is `{items, total}`; `items` use the
+`notes.list` shape plus `excerpt`.
 
 ## Attachments
 
@@ -248,7 +271,8 @@ Node 22 rejects a directory argument to `--test`, so the test file is named
 directly.
 
 `tests/engine/host.test.mjs` covers init, notebooks, notes, search (including a
-Chinese query and an edit-then-search case), tags, resources, export (whole
+Chinese query, an edit-then-search case, and a title-case check after the FTS
+sync runs again), tags, resources, export (whole
 profile and one notebook), stats, `ECONFLICT` for a second host, stale-lock
 recovery after `SIGKILL`, and a restart that reads the stored resource title
 back from `database.sqlite`. It also covers the four audit reports: broken note
