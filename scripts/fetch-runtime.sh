@@ -45,11 +45,59 @@ else
   (cd "$RUNTIME/app" && PATH="$RUNTIME/node/bin:$PATH" npm install --omit=dev --no-audit --no-fund --loglevel=error)
 fi
 
+# Start the real host on a throwaway profile. Pruning must never be the reason
+# the runtime stops working, so it happens only after this check.
+verify_runtime() {
+  local label=$1
+  local probe
+  probe=$(mktemp -d)
+  echo "fetch-runtime: verifying runtime ($label)"
+  if ! "$RUNTIME/node/bin/node" -e '
+    const { spawn } = require("node:child_process");
+    const readline = require("node:readline");
+    const [host, profile] = process.argv.slice(1);
+    const child = spawn(process.execPath, [host], { stdio: ["pipe", "pipe", "inherit"] });
+    let finished = false;
+    const fail = (message) => {
+      if (finished) return;
+      finished = true;
+      console.error("fetch-runtime: " + message);
+      child.kill("SIGKILL");
+      process.exit(1);
+    };
+    const timer = setTimeout(() => fail("engine did not answer within 30s"), 30000);
+    const lines = readline.createInterface({ input: child.stdout });
+    lines.on("line", (line) => {
+      let message;
+      try { message = JSON.parse(line); } catch { fail("non-protocol output: " + line); return; }
+      if (message.id === 1) {
+        if (!message.ok) { fail("init failed: " + JSON.stringify(message.error)); return; }
+        child.stdin.write(JSON.stringify({ id: 2, op: "shutdown", args: {} }) + "\n");
+      } else if (message.id === 2) {
+        if (!message.ok) { fail("shutdown failed"); return; }
+        finished = true;
+        clearTimeout(timer);
+        process.exit(0);
+      }
+    });
+    child.stdin.write(JSON.stringify({ id: 1, op: "init", args: { profileDir: profile } }) + "\n");
+  ' "$ROOT/engine/host.cjs" "$probe"; then
+    rm -rf "$probe"
+    echo "fetch-runtime: runtime failed to start ($label)" >&2
+    exit 1
+  fi
+  rm -rf "$probe"
+}
+
+verify_runtime "before prune"
+
 # Documentation, source maps, and test fixtures are not used at runtime.
 find "$RUNTIME/app/node_modules" -type f \
   \( -name '*.md' -o -name '*.markdown' -o -name '*.map' -o -name '*.ts' \) -delete 2>/dev/null || true
 find "$RUNTIME/app/node_modules" -type d \
   \( -name test -o -name tests -o -name __tests__ -o -name .github \) -prune -exec rm -rf {} + 2>/dev/null || true
+
+verify_runtime "after prune"
 
 echo "fetch-runtime: node $("$RUNTIME/node/bin/node" --version), joplin $JOPLIN_VERSION"
 du -sh "$RUNTIME"
